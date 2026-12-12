@@ -14,7 +14,7 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 class ApiService {
   constructor(baseUrl) {
     this.baseUrl = baseUrl;
-    this.token = null;
+    this.token = typeof window !== 'undefined' ? localStorage.getItem('soilex_token') : null;
   }
 
   setToken(token) {
@@ -46,6 +46,11 @@ class ApiService {
       const response = await fetch(url, options);
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
+        if (response.status === 401 && !path.startsWith('/auth/login')) {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('soilex:unauthorized'));
+          }
+        }
         console.warn(`[API ${method}] ${path} — ${response.status}`, errorData);
         return null;
       }
@@ -59,6 +64,10 @@ class ApiService {
   }
 
   // ──────────────────── Auth ────────────────────
+  async getAuthConfig() {
+    return this._request('GET', '/auth/config');
+  }
+
   async login(email, password) {
     return this._request('POST', '/auth/login', { email, password });
   }
@@ -364,6 +373,70 @@ class ApiService {
 
   async deleteUser(id) {
     return this._request('DELETE', `/admin/users/${id}`);
+  }
+
+  async bulkImportUsers(csvText, defaultPassword = 'ivicl@123') {
+    return this._requestWithDetail('POST', '/admin/users/bulk-import', {
+      csv_text: csvText,
+      default_password: defaultPassword,
+    });
+  }
+
+  async getPermissionsCatalog() {
+    return this._request('GET', '/admin/permissions-catalog');
+  }
+
+  async getRoles() {
+    return this._request('GET', '/admin/roles');
+  }
+
+  async _requestWithDetail(method, path, body = null) {
+    const url = `${this.baseUrl}${path}`;
+    const options = {
+      method,
+      headers: this._headers(),
+    };
+    if (body && method !== 'GET') {
+      options.body = JSON.stringify(body);
+    }
+    try {
+      const response = await fetch(url, options);
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        return { ok: false, error: json?.detail || json?.message || `HTTP ${response.status}` };
+      }
+      return { ok: true, data: json?.data !== undefined ? json.data : json, message: json?.message };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Backend unreachable' };
+    }
+  }
+
+  async createRole(data) {
+    return this._requestWithDetail('POST', '/admin/roles', data);
+  }
+
+  async updateRole(id, data) {
+    return this._requestWithDetail('PATCH', `/admin/roles/${id}`, data);
+  }
+
+  async deleteRole(id) {
+    return this._requestWithDetail('DELETE', `/admin/roles/${id}`);
+  }
+
+  async getPermissions() {
+    return this._request('GET', '/admin/permissions');
+  }
+
+  async createPermission(data) {
+    return this._requestWithDetail('POST', '/admin/permissions', data);
+  }
+
+  async updatePermission(id, data) {
+    return this._requestWithDetail('PATCH', `/admin/permissions/${id}`, data);
+  }
+
+  async deletePermission(id) {
+    return this._requestWithDetail('DELETE', `/admin/permissions/${id}`);
   }
 
   async clockOut(employeeId, location = 'Mobile / Geo Punch') {
@@ -880,7 +953,71 @@ class ApiService {
     return this._request('GET', '/admin/access-logs');
   }
 
+  // ──────────────────── Proforma Invoices ────────────────────
+  async getProformaInvoices(status = null, search = null) {
+    const params = [];
+    if (status && status !== 'ALL') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    const qs = params.length ? '?' + params.join('&') : '';
+    return this._request('GET', `/proforma-invoices${qs}`);
+  }
 
+  async getProformaInvoice(id) {
+    return this._request('GET', `/proforma-invoices/${id}`);
+  }
+
+  async createProformaInvoice(data) {
+    return this._request('POST', '/proforma-invoices', data);
+  }
+
+  async updateProformaInvoice(id, updates) {
+    return this._request('PUT', `/proforma-invoices/${id}`, updates);
+  }
+
+  async updatePIStatus(id, status) {
+    return this._request('PATCH', `/proforma-invoices/${id}/status?status=${encodeURIComponent(status)}`);
+  }
+
+  async deleteProformaInvoice(id) {
+    return this._request('DELETE', `/proforma-invoices/${id}`);
+  }
+
+  // ──────────────────── Transactions & Ledgers ────────────────────
+  async getTransactionsLedger(ledger_type = null, search = null, status = null) {
+    const params = [];
+    if (ledger_type && ledger_type !== 'ALL') params.push(`ledger_type=${encodeURIComponent(ledger_type)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    if (status && status !== 'ALL') params.push(`status=${encodeURIComponent(status)}`);
+    const qs = params.length ? '?' + params.join('&') : '';
+    return this._request('GET', `/transactions/ledger${qs}`);
+  }
+
+  async createLedgerEntry(entry) {
+    return this._request('POST', '/transactions/ledger', entry);
+  }
+
+  async updateLedgerStatus(id, status) {
+    return this._request('PATCH', `/transactions/ledger/${id}/status?status=${encodeURIComponent(status)}`);
+  }
+
+  // ──────────────────── Accounts & Payments ────────────────────
+  async getAccountsPayments(type = null, direction = null, status = null, search = null) {
+    const params = [];
+    if (type && type !== 'ALL') params.push(`type=${encodeURIComponent(type)}`);
+    if (direction && direction !== 'ALL') params.push(`direction=${encodeURIComponent(direction)}`);
+    if (status && status !== 'ALL') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    const qs = params.length ? '?' + params.join('&') : '';
+    return this._request('GET', `/accounts/payments${qs}`);
+  }
+
+  async createAccountPayment(payment) {
+    return this._request('POST', '/accounts/payments', payment);
+  }
+
+  async updatePaymentStatus(id, status) {
+    return this._request('PATCH', `/accounts/payments/${id}/status?status=${encodeURIComponent(status)}`);
+  }
 
 }
 

@@ -1,14 +1,15 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
-from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Any, Dict, List, Optional
 from ....repositories import get_repository
+from ....core.deps import assert_self_or_permissions, get_current_user, require_permissions
 from ....models.common import ApiResponse
 from ....models.employee import EmployeeCreate, EmployeeUpdate, EmployeeResponse
 
 router = APIRouter(prefix="/employees", tags=["Human Resources & Workforce"])
 repo = get_repository("employees")
 
-@router.get("", response_model=ApiResponse[List[EmployeeResponse]])
+@router.get("", response_model=ApiResponse[List[EmployeeResponse]], dependencies=[Depends(require_permissions("EMPLOYEES_ACCESS", "EMPLOYEES_SALARY_ACCESS", "HRDASHBOARDS_ACCESS", "ATTENDANCES_ACCESS", "PAYROLLRUNS_ACCESS"))])
 def get_employees(
     department: Optional[str] = Query(None),
     branch: Optional[str] = Query(None),
@@ -48,7 +49,7 @@ def get_next_employee_code():
     return f"SLX-E{next_num:02d}", next_num
 
 # ─── Employee Summary (for HR Dashboard) ──────────────────────────────────────
-@router.get("/summary")
+@router.get("/summary", dependencies=[Depends(require_permissions("HRDASHBOARDS_ACCESS", "EMPLOYEES_ACCESS"))])
 def get_employee_summary():
     from ....core.database import db_manager
     dept_counts = db_manager.execute_query(
@@ -61,19 +62,20 @@ def get_employee_summary():
     return ApiResponse(data={"total_active": total_active, "by_department": dept_counts, "by_branch": branch_counts})
 
 # ─── Next Employee Code ───────────────────────────────────────────────────────
-@router.get("/next-code")
+@router.get("/next-code", dependencies=[Depends(require_permissions("EMPLOYEES_CREATE", "EMPLOYEES_ACCESS"))])
 def get_next_code_endpoint():
     next_code, _ = get_next_employee_code()
     return ApiResponse(data={"next_code": next_code})
 
 @router.get("/{id}", response_model=ApiResponse[EmployeeResponse])
-def get_employee_by_id(id: str):
+def get_employee_by_id(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_ACCESS", "EMPLOYEES_SALARY_ACCESS", "HRDASHBOARDS_ACCESS")
     employee = repo.get_by_id(id)
     if not employee:
         raise HTTPException(status_code=404, detail=f"Employee {id} not found")
     return ApiResponse(data=EmployeeResponse(**employee))
 
-@router.post("", response_model=ApiResponse[EmployeeResponse], status_code=201)
+@router.post("", response_model=ApiResponse[EmployeeResponse], status_code=201, dependencies=[Depends(require_permissions("EMPLOYEES_CREATE"))])
 def create_employee(emp_in: EmployeeCreate):
     from ....core.database import db_manager
     from datetime import datetime
@@ -248,8 +250,8 @@ def create_employee(emp_in: EmployeeCreate):
     created_resp = {**created, "role": data.get("role", "EMPLOYEE")}
     return ApiResponse(message=f"Employee profile created with code {data['employee_code']}", data=EmployeeResponse(**created_resp))
 
-@router.put("/{id}", response_model=ApiResponse[EmployeeResponse])
-@router.patch("/{id}", response_model=ApiResponse[EmployeeResponse])
+@router.put("/{id}", response_model=ApiResponse[EmployeeResponse], dependencies=[Depends(require_permissions("EMPLOYEES_EDIT"))])
+@router.patch("/{id}", response_model=ApiResponse[EmployeeResponse], dependencies=[Depends(require_permissions("EMPLOYEES_EDIT"))])
 def update_employee(id: str, emp_in: EmployeeUpdate):
     existing = repo.get_by_id(id)
     if not existing:
@@ -264,7 +266,7 @@ def update_employee(id: str, emp_in: EmployeeUpdate):
     updated = repo.update(id, merged)
     return ApiResponse(message="Employee profile updated", data=EmployeeResponse(**updated))
 
-@router.delete("/{id}", response_model=ApiResponse[dict])
+@router.delete("/{id}", response_model=ApiResponse[dict], dependencies=[Depends(require_permissions("EMPLOYEES_DELETE"))])
 def delete_employee(id: str):
     existing = repo.get_by_id(id)
     if not existing:
@@ -274,7 +276,8 @@ def delete_employee(id: str):
 
 # ─── Employee Attendance History ───────────────────────────────────────────────
 @router.get("/{id}/attendance")
-def get_employee_attendance(id: str, limit: int = Query(30)):
+def get_employee_attendance(id: str, limit: int = Query(30), current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS", "EMPLOYEES_EDIT")
     from ....core.database import db_manager
     rows = db_manager.execute_query(
         "SELECT * FROM attendance_logs WHERE employee_id = ? ORDER BY date DESC LIMIT ?",
@@ -284,7 +287,8 @@ def get_employee_attendance(id: str, limit: int = Query(30)):
 
 # ─── Employee Leave History ────────────────────────────────────────────────────
 @router.get("/{id}/leaves")
-def get_employee_leaves(id: str):
+def get_employee_leaves(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "HRDASHBOARDS_ACCESS", "EMPLOYEES_EDIT")
     from ....core.database import db_manager
     rows = db_manager.execute_query(
         "SELECT * FROM leave_requests WHERE employee_id = ? ORDER BY created_at DESC",
@@ -294,7 +298,8 @@ def get_employee_leaves(id: str):
 
 # ─── Employee Payroll History ──────────────────────────────────────────────────
 @router.get("/{id}/payroll")
-def get_employee_payroll(id: str):
+def get_employee_payroll(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_SALARY_ACCESS", "PAYROLLRUNS_ACCESS", "PAYROLLSALARYS_ACCESS")
     from ....core.database import db_manager
     rows = db_manager.execute_query(
         "SELECT * FROM payroll_records WHERE employee_id = ? ORDER BY month_year DESC LIMIT 12",
@@ -304,7 +309,8 @@ def get_employee_payroll(id: str):
 
 # ─── Employee Onboarding Checklist ─────────────────────────────────────────────
 @router.get("/{id}/onboarding")
-def get_onboarding(id: str):
+def get_onboarding(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS")
     from ....core.database import db_manager
     rows = db_manager.execute_query(
         "SELECT * FROM onboarding_checklist WHERE employee_id = ? ORDER BY id",
@@ -312,7 +318,7 @@ def get_onboarding(id: str):
     )
     return ApiResponse(data=rows)
 
-@router.patch("/{id}/onboarding/{item_id}")
+@router.patch("/{id}/onboarding/{item_id}", dependencies=[Depends(require_permissions("EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def toggle_onboarding_item(id: str, item_id: str):
     from ....core.database import db_manager
     row = db_manager.execute_one("SELECT * FROM onboarding_checklist WHERE id = ?", [item_id])
@@ -324,7 +330,8 @@ def toggle_onboarding_item(id: str, item_id: str):
 
 # ─── Employment History ────────────────────────────────────────────────────────
 @router.get("/{id}/history")
-def get_employment_history(id: str):
+def get_employment_history(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS")
     from ....core.database import db_manager
     rows = db_manager.execute_query(
         "SELECT * FROM employment_history WHERE employee_id = ? ORDER BY effective_date DESC",
@@ -332,7 +339,7 @@ def get_employment_history(id: str):
     )
     return ApiResponse(data=rows)
 
-@router.post("/{id}/history", status_code=201)
+@router.post("/{id}/history", status_code=201, dependencies=[Depends(require_permissions("EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def add_employment_history(id: str, data: dict):
     from ....core.database import db_manager
     import time as t
@@ -347,7 +354,8 @@ def add_employment_history(id: str, data: dict):
 
 # ─── ISO 22000 & HACCP Compliance & Health ──────────────────────────────────
 @router.get("/{id}/compliance")
-def get_employee_compliance(id: str):
+def get_employee_compliance(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS")
     from ....core.database import db_manager
     row = db_manager.execute_one("SELECT * FROM employee_compliance WHERE employee_id = ?", [id])
     if not row:
@@ -365,7 +373,7 @@ def get_employee_compliance(id: str):
         })
     return ApiResponse(data=row)
 
-@router.post("/{id}/compliance")
+@router.post("/{id}/compliance", dependencies=[Depends(require_permissions("EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def update_employee_compliance(id: str, data: dict):
     from ....core.database import db_manager
     import time as t
@@ -407,14 +415,15 @@ def update_employee_compliance(id: str, data: dict):
     return ApiResponse(message="Employee food safety & medical compliance updated", data=data)
 
 # ─── Employee Separation, Clearances & F&F ──────────────────────────────────
-@router.get("/exits/all")
+@router.get("/exits/all", dependencies=[Depends(require_permissions("EMPLOYEES_ACCESS", "HRDASHBOARDS_ACCESS"))])
 def get_all_exits():
     from ....core.database import db_manager
     rows = db_manager.execute_query("SELECT * FROM employee_exits ORDER BY created_at DESC")
     return ApiResponse(data=rows)
 
 @router.get("/{id}/exit")
-def get_employee_exit(id: str):
+def get_employee_exit(id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, id, "EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS")
     from ....core.database import db_manager
     row = db_manager.execute_one(
         "SELECT * FROM employee_exits WHERE employee_id = ? AND status != 'WITHDRAWN' ORDER BY created_at DESC LIMIT 1",
@@ -423,7 +432,8 @@ def get_employee_exit(id: str):
     return ApiResponse(data=row)
 
 @router.post("/exits/submit", status_code=201)
-def submit_exit_request(data: dict):
+def submit_exit_request(data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
+    assert_self_or_permissions(current_user, str(data.get("employee_id") or ""), "EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS")
     from ....core.database import db_manager
     import time as t
     
@@ -487,7 +497,7 @@ def withdraw_exit(id: str):
     db_manager.execute_write("UPDATE employee_exits SET status = 'WITHDRAWN' WHERE id = ?", [id])
     return ApiResponse(message="Resignation request successfully withdrawn", data={"id": id, "status": "WITHDRAWN"})
 
-@router.patch("/exits/{id}")
+@router.patch("/exits/{id}", dependencies=[Depends(require_permissions("EMPLOYEES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def update_exit_status(id: str, data: dict):
     from ....core.database import db_manager
     existing = db_manager.execute_one("SELECT * FROM employee_exits WHERE id = ?", [id])

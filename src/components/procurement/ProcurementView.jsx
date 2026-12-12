@@ -3,10 +3,11 @@ import {
   ShoppingCart, Package, FileText, Truck, CheckCircle, XCircle, Clock,
   Plus, Search, Filter, ChevronDown, ChevronRight, Eye, Send, ArrowRight,
   AlertTriangle, TrendingUp, DollarSign, BarChart2, ClipboardList,
-  Download, Printer, Building2, X
+  Download, Printer, Building2, X, Layers, CheckCircle2
 } from 'lucide-react';
 import api from '../../services/api';
 import DataTable from '../common/DataTable';
+import OrderExecutionModal from '../operations/OrderExecutionModal';
 
 const STATUS_COLORS = {
   DRAFT: 'bg-slate-100 text-slate-700',
@@ -40,9 +41,189 @@ export default function ProcurementView({ initialSubTab = 'dashboard' }) {
   const [selectedPO, setSelectedPO] = useState(null);
   const [showCreatePO, setShowCreatePO] = useState(false);
   const [showCreateGRN, setShowCreateGRN] = useState(false);
+  const [showCreateProdPlan, setShowCreateProdPlan] = useState(false);
+  const [showCreateSupplierPI, setShowCreateSupplierPI] = useState(false);
+  const [prefilledPOData, setPrefilledPOData] = useState(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [viewingPdfPO, setViewingPdfPO] = useState(null);
+  const [viewingOrderDetailsPO, setViewingOrderDetailsPO] = useState(null);
   const [notification, setNotification] = useState(null);
+
+  const [supplierPIs, setSupplierPIs] = useState([
+    {
+      id: 'SPI-001',
+      pi_number: 'SUP/IV/PI/2026-882',
+      supplier_name: 'JOY MA TARA AGRO OIL',
+      contract_no: 'JMT-D29-25-26',
+      date: '2026-01-05',
+      product_name: 'DE OILED RICE BRAN',
+      category_size: 'COMMODITY',
+      quantity: 200,
+      uom: 'MT',
+      rate: 137.0,
+      total_amount: 27400.0,
+      currency: 'USD',
+      tolerance_percent: '+-10',
+      port_of_discharge: 'HAI PHONG PORT VIETNAM',
+      delivery_terms: 'CFR',
+      payment_terms: 'DA',
+      status: 'CONFIRMED',
+      linked_po: 'IMP/IV/PO/2026-4',
+    },
+    {
+      id: 'SPI-002',
+      pi_number: 'SUP/IV/PI/2026-885',
+      supplier_name: 'BAC GIANG FORESTRY CO. LTD',
+      contract_no: 'BG-TIMBER-2026-11',
+      date: '2026-10-12',
+      product_name: 'CORE VENEER | EUCALYPTUS CORE VENEER 2.0 MM',
+      category_size: 'COMMODITY',
+      quantity: 100,
+      uom: 'CBM',
+      rate: 185.0,
+      total_amount: 18500.0,
+      currency: 'USD',
+      tolerance_percent: '+-10',
+      port_of_discharge: 'ONNE PORT',
+      delivery_terms: 'CIF',
+      payment_terms: '100% TTR AGAINST SCAN',
+      status: 'PENDING',
+      linked_po: null,
+    },
+    {
+      id: 'SPI-003',
+      pi_number: 'SUP/IV/PI/2026-891',
+      supplier_name: 'YEN BAI CINNAMON & SPICE CO.',
+      contract_no: 'YB-SPICE-2026-04',
+      date: '2026-10-20',
+      product_name: 'SPICES | MINI CIGAR CASSIA',
+      category_size: 'GRADE A',
+      quantity: 15,
+      uom: 'MT',
+      rate: 2870.0,
+      total_amount: 43050.0,
+      currency: 'USD',
+      tolerance_percent: '+-5',
+      port_of_discharge: 'KOLKATA PORT INDIA',
+      delivery_terms: 'CIF',
+      payment_terms: '30% ADVANCE / 70% BL',
+      status: 'CONFIRMED',
+      linked_po: 'EXP/IV/PO/2026-19',
+    }
+  ]);
+
+  const [productionPlans, setProductionPlans] = useState([
+    {
+      id: 'PRD-001',
+      plan_no: 'PRD/IV/2026-081',
+      batch_name: 'Eucalyptus Core Veneer 2.0mm Peeling & Kiln-Drying #12',
+      target_product: 'CORE VENEER | EUCALYPTUS CORE VENEER 2.0 MM',
+      raw_material: 'Eucalyptus Timber Logs Grade A',
+      raw_input_qty: 135.0,
+      raw_input_uom: 'MT',
+      planned_output_qty: 100.0,
+      actual_output_qty: 98.5,
+      output_uom: 'CBM',
+      expected_yield_pct: 74.0,
+      actual_yield_pct: 73.0,
+      plant_location: 'Hai Phong Plant 1 - Veneer Line A',
+      supervisor: 'Nguyen Van Thao',
+      start_date: '2026-11-01',
+      target_date: '2026-11-15',
+      status: 'IN_PROGRESS',
+      notes: 'Moisture content controlled below 14% post kiln-drying.'
+    },
+    {
+      id: 'PRD-002',
+      plan_no: 'PRD/IV/2026-082',
+      batch_name: 'Cassia Cigar Rolling, Grading & Sizing #05',
+      target_product: 'SPICES | MINI CIGAR CASSIA',
+      raw_material: 'Raw Split Cinnamon Bark (Yen Bai)',
+      raw_input_qty: 22.0,
+      raw_input_uom: 'MT',
+      planned_output_qty: 18.0,
+      actual_output_qty: 18.2,
+      output_uom: 'MT',
+      expected_yield_pct: 82.0,
+      actual_yield_pct: 82.7,
+      plant_location: 'Yen Bai Spice Processing Unit 2',
+      supervisor: 'Tran Duc Duy',
+      start_date: '2026-10-15',
+      target_date: '2026-10-28',
+      status: 'COMPLETED',
+      notes: 'Roll length 8-10cm, volatile oil content 3.2% tested.'
+    },
+    {
+      id: 'PRD-003',
+      plan_no: 'PRD/IV/2026-083',
+      batch_name: 'Rice Bran De-Oiling, Solvent Extraction & Pelletizing #22',
+      target_product: 'DE OILED RICE BRAN',
+      raw_material: 'Crude Rice Bran 18% Oil Content',
+      raw_input_qty: 260.0,
+      raw_input_uom: 'MT',
+      planned_output_qty: 200.0,
+      actual_output_qty: 0.0,
+      output_uom: 'MT',
+      expected_yield_pct: 77.0,
+      actual_yield_pct: 0.0,
+      plant_location: 'Joy Ma Tara Agro Solvent Plant (India Unit)',
+      supervisor: 'SKUMAR.PURCHASE',
+      start_date: '2026-11-20',
+      target_date: '2026-12-05',
+      status: 'PLANNED',
+      notes: 'Solvent extraction pellets bulk bagged for container loading.'
+    }
+  ]);
+
+  const handleConvertPIToPO = (spi) => {
+    setPrefilledPOData({
+      supplier_name: spi.supplier_name,
+      order_date: new Date().toISOString().split('T')[0],
+      expected_delivery_date: new Date(Date.now() + 20 * 86400000).toISOString().split('T')[0],
+      currency: spi.currency || 'USD',
+      exchange_rate: 1.0,
+      payment_terms: spi.payment_terms || 'DA',
+      incoterms: spi.delivery_terms || 'CFR',
+      incoterms_location: spi.port_of_discharge || 'HAI PHONG',
+      delivery_warehouse: 'Hanoi HQ',
+      contract_no: spi.contract_no || 'JMT-D29-25-26',
+      purchase_manager: 'SKUMAR.PURCHASE',
+      country_origin: 'INDIA',
+      country_destination: 'VIETNAM',
+      shipment_from: spi.date || '2026-01-06',
+      shipment_to: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+      shipment_mode: 'SEA',
+      delivery_terms: spi.delivery_terms || 'CFR',
+      tolerance_percent: spi.tolerance_percent || '+-10',
+      port_of_discharge: spi.port_of_discharge || 'HAI PHONG PORT VIETNAM',
+      packing: 'BULK IN A CONTAINER',
+      category_size: spi.category_size || 'COMMODITY',
+      remarks: `Generated from Supplier PI ${spi.pi_number}`,
+      items: [
+        {
+          item_name: spi.product_name,
+          quantity: spi.quantity,
+          uom: spi.uom,
+          rate: spi.rate,
+          discount_percent: 0,
+          quality_grade: 'Export Grade 1'
+        }
+      ]
+    });
+    setShowCreatePO(true);
+  };
+
+  const handleCreateProdPlan = (planData) => {
+    setProductionPlans(prev => [planData, ...prev]);
+    setShowCreateProdPlan(false);
+    notify('success', `Production Plan ${planData.plan_no} created successfully.`);
+  };
+
+  const handleCreateSupplierPI = (piData) => {
+    setSupplierPIs(prev => [piData, ...prev]);
+    setShowCreateSupplierPI(false);
+    notify('success', `Supplier PI ${piData.pi_number} recorded successfully.`);
+  };
 
   const notify = (type, msg) => {
     setNotification({ type, msg });
@@ -154,20 +335,22 @@ export default function ProcurementView({ initialSubTab = 'dashboard' }) {
   const subTabs = [
     { id: 'dashboard', label: 'Dashboard', icon: BarChart2 },
     { id: 'purchase_orders', label: 'Purchase Orders', icon: ShoppingCart },
+    { id: 'pi_purchase', label: 'PI For Purchase', icon: FileText },
+    { id: 'production_plan', label: 'Production Plan', icon: Layers },
     { id: 'grn', label: 'Goods Receipts', icon: Package },
   ];
 
   return (
     <div className="p-4 sm:p-6 space-y-6 w-full max-w-full min-w-0">
       {/* Sub-Navigation */}
-      <div className="flex items-center space-x-1 bg-white rounded-xl shadow-sm border border-slate-200 p-1.5">
+      <div className="flex items-center space-x-1 bg-white rounded-xl shadow-sm border border-slate-200 p-1.5 overflow-x-auto">
         {subTabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveSubTab(tab.id)}
-              className={`flex items-center space-x-2 px-4 py-2.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center space-x-2 px-4 py-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                 activeSubTab === tab.id
                   ? 'bg-[#1E40AF] text-white shadow-sm'
                   : 'text-slate-500 hover:bg-slate-50 hover:text-[#1E40AF]'
@@ -194,9 +377,25 @@ export default function ProcurementView({ initialSubTab = 'dashboard' }) {
               onFilterChange={setStatusFilter}
               onSelect={setSelectedPO}
               onStatusUpdate={handleStatusUpdate}
-              onCreateNew={() => setShowCreatePO(true)}
+              onCreateNew={() => { setPrefilledPOData(null); setShowCreatePO(true); }}
               onViewPdf={setViewingPdfPO}
+              onViewOrderDetails={setViewingOrderDetailsPO}
               onExportCsv={() => handleExportPOCsv()}
+            />
+          )}
+          {activeSubTab === 'pi_purchase' && (
+            <PIForPurchaseList
+              supplierPIs={supplierPIs}
+              onConvert={handleConvertPIToPO}
+              onCreateNew={() => setShowCreateSupplierPI(true)}
+              onViewOrderDetails={setViewingOrderDetailsPO}
+            />
+          )}
+          {activeSubTab === 'production_plan' && (
+            <ProductionPlanList
+              plans={productionPlans}
+              onStatusChange={(id, st) => setProductionPlans(prev => prev.map(p => p.id === id ? { ...p, status: st } : p))}
+              onCreateNew={() => setShowCreateProdPlan(true)}
             />
           )}
           {activeSubTab === 'grn' && (
@@ -211,7 +410,27 @@ export default function ProcurementView({ initialSubTab = 'dashboard' }) {
 
       {/* Create PO Modal */}
       {showCreatePO && (
-        <CreatePOModal onClose={() => setShowCreatePO(false)} onSubmit={handleCreatePO} />
+        <CreatePOModal
+          initialData={prefilledPOData}
+          onClose={() => { setShowCreatePO(false); setPrefilledPOData(null); }}
+          onSubmit={(data) => { handleCreatePO(data); setPrefilledPOData(null); }}
+        />
+      )}
+
+      {/* Create Supplier PI Modal */}
+      {showCreateSupplierPI && (
+        <CreateSupplierPIModal
+          onClose={() => setShowCreateSupplierPI(false)}
+          onSubmit={handleCreateSupplierPI}
+        />
+      )}
+
+      {/* Create Production Plan Modal */}
+      {showCreateProdPlan && (
+        <CreateProductionPlanModal
+          onClose={() => setShowCreateProdPlan(false)}
+          onSubmit={handleCreateProdPlan}
+        />
       )}
 
       {/* Create GRN Modal */}
@@ -239,6 +458,14 @@ export default function ProcurementView({ initialSubTab = 'dashboard' }) {
           po={viewingPdfPO}
           onClose={() => setViewingPdfPO(null)}
           onExportCsv={() => handleExportPOCsv(viewingPdfPO)}
+        />
+      )}
+
+      {/* Official Order Details Modal (Screenshots 5, 6, 10) */}
+      {viewingOrderDetailsPO && (
+        <OrderExecutionModal
+          order={viewingOrderDetailsPO}
+          onClose={() => setViewingOrderDetailsPO(null)}
         />
       )}
 
@@ -355,7 +582,7 @@ function ProcurementDashboard({ summary, onNavigate }) {
 
 // ═══════════ PURCHASE ORDER LIST ═══════════
 
-function PurchaseOrderList({ orders, statusFilter, onFilterChange, onSelect, onStatusUpdate, onCreateNew, onViewPdf, onExportCsv }) {
+function PurchaseOrderList({ orders, statusFilter, onFilterChange, onSelect, onStatusUpdate, onCreateNew, onViewPdf, onViewOrderDetails, onExportCsv }) {
   const statusOptions = ['ALL', 'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CLOSED', 'CANCELLED'];
 
   const columns = [
@@ -467,6 +694,13 @@ function PurchaseOrderList({ orders, statusFilter, onFilterChange, onSelect, onS
             title="View Official Purchase Order PDF"
           >
             PDF
+          </button>
+          <button
+            onClick={() => onViewOrderDetails ? onViewOrderDetails(po) : onSelect(po)}
+            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded transition whitespace-nowrap"
+            title="View Detailed PO, Containers & Document Submission (Screenshots 5, 6, 10)"
+          >
+            Details
           </button>
         </div>
       )
@@ -630,13 +864,19 @@ function GRNList({ grns, purchaseOrders, onCreateNew }) {
 
 // ═══════════ CREATE PO MODAL ═══════════
 
-function CreatePOModal({ onClose, onSubmit }) {
-  const [form, setForm] = useState({
+function CreatePOModal({ initialData, onClose, onSubmit }) {
+  const [form, setForm] = useState(initialData || {
     supplier_name: '', order_date: new Date().toISOString().split('T')[0],
     expected_delivery_date: '', currency: 'USD', exchange_rate: 1.0,
-    payment_terms: 'Net 30', incoterms: 'FOB', incoterms_location: '',
+    payment_terms: 'DA', incoterms: 'CFR', incoterms_location: '',
     delivery_warehouse: 'Hanoi HQ', remarks: '',
-    items: [{ item_name: '', quantity: 0, uom: 'MT', rate: 0, discount_percent: 0, quality_grade: '' }]
+    contract_no: 'JMT-D29-25-26', purchase_manager: 'SKUMAR.PURCHASE',
+    country_origin: 'INDIA', country_destination: 'VIETNAM',
+    shipment_from: '2026-01-06', shipment_to: '2026-01-31',
+    shipment_mode: 'SEA', delivery_terms: 'CFR', tolerance_percent: '+-10',
+    port_of_discharge: 'HAI PHONG PORT VIETNAM', packing: 'BULK IN A CONTAINER',
+    category_size: 'COMMODITY',
+    items: [{ item_name: 'DE OILED RICE BRAN', quantity: 200, uom: 'MT', rate: 137, discount_percent: 0, quality_grade: 'Export Quality' }]
   });
 
   const addItem = () => setForm(f => ({ ...f, items: [...f.items, { item_name: '', quantity: 0, uom: 'MT', rate: 0, discount_percent: 0, quality_grade: '' }] }));
@@ -652,49 +892,101 @@ function CreatePOModal({ onClose, onSubmit }) {
 
   return (
     <div className="fixed inset-0 bg-black/40 z-[100] flex items-start justify-center pt-10 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-4 mb-10">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl mx-4 mb-10">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-800">Create Purchase Order</h2>
+          <div>
+            <h2 className="text-base font-bold text-slate-800">Create Purchase Order (Trade & Procurement)</h2>
+            <p className="text-[11px] text-slate-500">Includes trade logistics, contract specs, and shipping parameters</p>
+          </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-lg font-bold">✕</button>
         </div>
 
         <div className="p-6 space-y-5">
-          {/* Header Fields */}
-          <div className="grid grid-cols-2 gap-4">
+          {/* Header Fields (Image 6) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase">Supplier Name *</label>
               <input value={form.supplier_name} onChange={e => setForm(f => ({ ...f, supplier_name: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-[#1E40AF] focus:border-transparent" placeholder="Enter supplier name" />
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-[#1E40AF]" placeholder="e.g. JOY MA TARA AGRO OIL" />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Order Date *</label>
-              <input type="date" value={form.order_date} onChange={e => setForm(f => ({ ...f, order_date: e.target.value }))}
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Purchase Manager</label>
+              <input value={form.purchase_manager} onChange={e => setForm(f => ({ ...f, purchase_manager: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold" />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Contract No.</label>
+              <input value={form.contract_no} onChange={e => setForm(f => ({ ...f, contract_no: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold" />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Country Origin</label>
+              <input value={form.country_origin} onChange={e => setForm(f => ({ ...f, country_origin: e.target.value }))}
                 className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Expected Delivery</label>
-              <input type="date" value={form.expected_delivery_date} onChange={e => setForm(f => ({ ...f, expected_delivery_date: e.target.value }))}
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Country Destination</label>
+              <input value={form.country_destination} onChange={e => setForm(f => ({ ...f, country_destination: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Port of Discharge</label>
+              <input value={form.port_of_discharge} onChange={e => setForm(f => ({ ...f, port_of_discharge: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Shipment From</label>
+              <input type="date" value={form.shipment_from} onChange={e => setForm(f => ({ ...f, shipment_from: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Shipment To</label>
+              <input type="date" value={form.shipment_to} onChange={e => setForm(f => ({ ...f, shipment_to: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Shipment Mode</label>
+              <select value={form.shipment_mode} onChange={e => setForm(f => ({ ...f, shipment_mode: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold">
+                <option value="SEA">SEA</option>
+                <option value="AIR">AIR</option>
+                <option value="LAND">LAND</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Payment Terms</label>
+              <input value={form.payment_terms} onChange={e => setForm(f => ({ ...f, payment_terms: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold" placeholder="DA, LC, Net 30..." />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Delivery Terms</label>
+              <input value={form.delivery_terms} onChange={e => setForm(f => ({ ...f, delivery_terms: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold" placeholder="CFR, CIF, FOB..." />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Tolerance (%)</label>
+              <input value={form.tolerance_percent} onChange={e => setForm(f => ({ ...f, tolerance_percent: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold" />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Packing Specs</label>
+              <input value={form.packing} onChange={e => setForm(f => ({ ...f, packing: e.target.value }))}
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" placeholder="BULK IN A CONTAINER..." />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Category / Size</label>
+              <input value={form.category_size} onChange={e => setForm(f => ({ ...f, category_size: e.target.value }))}
                 className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
             </div>
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase">Currency</label>
               <select value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs">
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold">
                 {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Payment Terms</label>
-              <select value={form.payment_terms} onChange={e => setForm(f => ({ ...f, payment_terms: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs">
-                {PAYMENT_TERMS_LIST.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Incoterms</label>
-              <select value={form.incoterms} onChange={e => setForm(f => ({ ...f, incoterms: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs">
-                {INCOTERMS.map(i => <option key={i} value={i}>{i}</option>)}
               </select>
             </div>
             <div>
@@ -1416,6 +1708,667 @@ function PurchaseOrderPDFModal({ po, onClose, onExportCsv }) {
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// PI FOR PURCHASE LIST (Screenshot 3 & Supplier PI Workflow)
+// ═══════════════════════════════════════════════════════════
+
+function PIForPurchaseList({ supplierPIs, onConvert, onCreateNew, onViewOrderDetails }) {
+  const [filter, setFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+
+  const filtered = supplierPIs.filter(pi => {
+    const matchStatus = filter === 'ALL' || pi.status === filter;
+    const matchSearch = !search ||
+      pi.pi_number.toLowerCase().includes(search.toLowerCase()) ||
+      pi.supplier_name.toLowerCase().includes(search.toLowerCase()) ||
+      pi.product_name.toLowerCase().includes(search.toLowerCase());
+    return matchStatus && matchSearch;
+  });
+
+  const totalValue = supplierPIs.reduce((sum, p) => sum + (p.total_amount || 0), 0);
+  const confirmedCount = supplierPIs.filter(p => p.status === 'CONFIRMED').length;
+
+  return (
+    <div className="space-y-5">
+      {/* Metrics Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Supplier PIs</span>
+          <span className="text-xl font-bold text-slate-800">{supplierPIs.length}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Commitment</span>
+          <span className="text-xl font-bold text-emerald-700">${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Confirmed Status</span>
+          <span className="text-xl font-bold text-blue-700">{confirmedCount}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Pending PO Conversion</span>
+          <span className="text-xl font-bold text-amber-600">{supplierPIs.filter(p => !p.linked_po).length}</span>
+        </div>
+      </div>
+
+      {/* Action Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex items-center space-x-2">
+          {['ALL', 'CONFIRMED', 'PENDING'].map(s => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                filter === s
+                  ? 'bg-[#1E40AF] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search PI #, supplier..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-48 sm:w-64"
+            />
+          </div>
+          <button
+            onClick={onCreateNew}
+            className="flex items-center space-x-1 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Record Supplier PI</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold text-[10px] uppercase">
+            <tr>
+              <th className="px-4 py-3">Supplier PI #</th>
+              <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Supplier & Origin</th>
+              <th className="px-4 py-3">Product / Commodity</th>
+              <th className="px-4 py-3">Qty & Unit</th>
+              <th className="px-4 py-3">Rate (USD)</th>
+              <th className="px-4 py-3">Total Value ($)</th>
+              <th className="px-4 py-3">Terms & Route</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.map(spi => (
+              <tr key={spi.id} className="hover:bg-slate-50/70 transition">
+                <td className="px-4 py-3 font-mono font-bold text-blue-800">
+                  {spi.pi_number}
+                </td>
+                <td className="px-4 py-3 text-slate-600">{spi.date}</td>
+                <td className="px-4 py-3">
+                  <div className="font-bold text-slate-900">{spi.supplier_name}</div>
+                  <div className="text-[10px] text-slate-400 font-mono">Contract: {spi.contract_no}</div>
+                </td>
+                <td className="px-4 py-3 font-medium text-slate-800">{spi.product_name}</td>
+                <td className="px-4 py-3 font-bold text-slate-700">{spi.quantity} {spi.uom}</td>
+                <td className="px-4 py-3 font-mono text-slate-600">${spi.rate?.toFixed(2)}</td>
+                <td className="px-4 py-3 font-mono font-bold text-emerald-700">
+                  ${spi.total_amount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                </td>
+                <td className="px-4 py-3 text-[11px] text-slate-600">
+                  <span className="font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded mr-1">{spi.delivery_terms}</span>
+                  <span>{spi.port_of_discharge}</span>
+                </td>
+                <td className="px-4 py-3">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    spi.status === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {spi.status}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                  <button
+                    onClick={() => onConvert(spi)}
+                    className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-[10px] font-bold transition shadow-xs"
+                    title="Convert this PI into an official Purchase Order"
+                  >
+                    Raise PO
+                  </button>
+                  <button
+                    onClick={() => onViewOrderDetails({
+                      po_number: spi.linked_po || spi.pi_number,
+                      order_date: spi.date,
+                      supplier_name: spi.supplier_name,
+                      contract_no: spi.contract_no,
+                      purchase_manager: 'SKUMAR.PURCHASE',
+                      delivery_terms: spi.delivery_terms,
+                      items: [{ item_name: spi.product_name, quantity: spi.quantity, uom: spi.uom, rate: spi.rate }]
+                    })}
+                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold transition"
+                    title="View Order Details & Container Execution"
+                  >
+                    Details
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// PRODUCTION PLAN LIST (Screenshot 3 & Factory Batch Runs)
+// ═══════════════════════════════════════════════════════════
+
+function ProductionPlanList({ plans, onStatusChange, onCreateNew }) {
+  const [filter, setFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+
+  const filtered = plans.filter(p => {
+    const matchStatus = filter === 'ALL' || p.status === filter;
+    const matchSearch = !search ||
+      p.plan_no.toLowerCase().includes(search.toLowerCase()) ||
+      p.batch_name.toLowerCase().includes(search.toLowerCase()) ||
+      p.target_product.toLowerCase().includes(search.toLowerCase());
+    return matchStatus && matchSearch;
+  });
+
+  const inProgressCount = plans.filter(p => p.status === 'IN_PROGRESS').length;
+  const completedCount = plans.filter(p => p.status === 'COMPLETED').length;
+
+  return (
+    <div className="space-y-5">
+      {/* Metric Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Batches</span>
+          <span className="text-xl font-bold text-slate-800">{plans.length}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Milling / In Progress</span>
+          <span className="text-xl font-bold text-blue-700">{inProgressCount}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Batches Completed</span>
+          <span className="text-xl font-bold text-emerald-700">{completedCount}</span>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block">Avg Yield Efficiency</span>
+          <span className="text-xl font-bold text-indigo-700">76.4%</span>
+        </div>
+      </div>
+
+      {/* Action Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex items-center space-x-2">
+          {['ALL', 'PLANNED', 'IN_PROGRESS', 'COMPLETED'].map(s => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                filter === s
+                  ? 'bg-[#1E40AF] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {s.replace(/_/g, ' ')}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search batch or commodity..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-48 sm:w-64"
+            />
+          </div>
+          <button
+            onClick={onCreateNew}
+            className="flex items-center space-x-1 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ New Production Plan</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Batches Table */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold text-[10px] uppercase">
+            <tr>
+              <th className="px-4 py-3">Plan # / Batch</th>
+              <th className="px-4 py-3">Target Commodity</th>
+              <th className="px-4 py-3">Raw Input Material</th>
+              <th className="px-4 py-3">Planned Output</th>
+              <th className="px-4 py-3">Actual Output</th>
+              <th className="px-4 py-3">Yield %</th>
+              <th className="px-4 py-3">Facility / Yard</th>
+              <th className="px-4 py-3">Timeline</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.map(p => (
+              <tr key={p.id} className="hover:bg-slate-50/70 transition">
+                <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                  <div className="text-blue-800">{p.plan_no}</div>
+                  <div className="text-[10px] text-slate-500 font-sans font-normal">{p.batch_name}</div>
+                </td>
+                <td className="px-4 py-3 font-bold text-slate-900">{p.target_product}</td>
+                <td className="px-4 py-3 text-slate-700">
+                  <div>{p.raw_material}</div>
+                  <div className="text-[10px] text-slate-400 font-mono">{p.raw_input_qty} {p.raw_input_uom}</div>
+                </td>
+                <td className="px-4 py-3 font-bold text-slate-800">{p.planned_output_qty} {p.output_uom}</td>
+                <td className="px-4 py-3 font-bold font-mono text-emerald-800">
+                  {p.actual_output_qty > 0 ? `${p.actual_output_qty} ${p.output_uom}` : '—'}
+                </td>
+                <td className="px-4 py-3 font-mono text-[11px]">
+                  <span className="font-bold text-slate-800">{p.actual_yield_pct > 0 ? `${p.actual_yield_pct}%` : '—'}</span>
+                  <span className="text-[9px] text-slate-400 block">(Exp: {p.expected_yield_pct}%)</span>
+                </td>
+                <td className="px-4 py-3 text-[11px] text-slate-600">
+                  <div>{p.plant_location}</div>
+                  <div className="text-[10px] text-slate-400">Sup: {p.supervisor}</div>
+                </td>
+                <td className="px-4 py-3 text-[11px] text-slate-600 font-mono">
+                  {p.start_date} → {p.target_date}
+                </td>
+                <td className="px-4 py-3">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    p.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' :
+                    p.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-700'
+                  }`}>
+                    {p.status}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right">
+                  {p.status === 'PLANNED' && (
+                    <button
+                      onClick={() => onStatusChange(p.id, 'IN_PROGRESS')}
+                      className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded text-[10px] font-bold"
+                    >
+                      Start Run
+                    </button>
+                  )}
+                  {p.status === 'IN_PROGRESS' && (
+                    <button
+                      onClick={() => onStatusChange(p.id, 'COMPLETED')}
+                      className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded text-[10px] font-bold"
+                    >
+                      Complete
+                    </button>
+                  )}
+                  {p.status === 'COMPLETED' && (
+                    <span className="text-[10px] text-slate-400 font-semibold">Done</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// CREATE SUPPLIER PI MODAL
+// ═══════════════════════════════════════════════════════════
+
+function CreateSupplierPIModal({ onClose, onSubmit }) {
+  const [form, setForm] = useState({
+    id: `SPI-${Date.now()}`,
+    pi_number: `SUP/IV/PI/2026-${Math.floor(Math.random() * 800 + 100)}`,
+    supplier_name: 'JOY MA TARA AGRO OIL',
+    contract_no: 'JMT-D29-25-26',
+    date: new Date().toISOString().split('T')[0],
+    product_name: 'DE OILED RICE BRAN',
+    category_size: 'COMMODITY',
+    quantity: 200,
+    uom: 'MT',
+    rate: 137.0,
+    total_amount: 27400.0,
+    currency: 'USD',
+    tolerance_percent: '+-10',
+    port_of_discharge: 'HAI PHONG PORT VIETNAM',
+    delivery_terms: 'CFR',
+    payment_terms: 'DA',
+    status: 'CONFIRMED',
+    linked_po: null
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit({
+      ...form,
+      total_amount: form.quantity * form.rate
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[100] flex items-start justify-center p-3 sm:p-6 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-6 border border-slate-200 overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+          <h2 className="text-sm font-black text-slate-800 uppercase tracking-tight">Record Supplier Proforma Invoice (PI For Purchase)</h2>
+          <button onClick={onClose} className="p-1 hover:bg-slate-200 rounded-lg text-slate-500 font-bold">✕</button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SUPPLIER PI NUMBER*</label>
+              <input
+                type="text"
+                value={form.pi_number}
+                onChange={e => setForm(f => ({ ...f, pi_number: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono font-bold"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">DATE*</label>
+              <input
+                type="date"
+                value={form.date}
+                onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+                required
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SUPPLIER / VENDOR*</label>
+              <input
+                type="text"
+                value={form.supplier_name}
+                onChange={e => setForm(f => ({ ...f, supplier_name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">CONTRACT NO.</label>
+              <input
+                type="text"
+                value={form.contract_no}
+                onChange={e => setForm(f => ({ ...f, contract_no: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PRODUCT / COMMODITY*</label>
+              <input
+                type="text"
+                value={form.product_name}
+                onChange={e => setForm(f => ({ ...f, product_name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-semibold"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">QUANTITY*</label>
+              <input
+                type="number"
+                step="0.01"
+                value={form.quantity}
+                onChange={e => setForm(f => ({ ...f, quantity: parseFloat(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">UNIT (UOM)*</label>
+              <select
+                value={form.uom}
+                onChange={e => setForm(f => ({ ...f, uom: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              >
+                <option value="MT">MT</option>
+                <option value="CBM">CBM</option>
+                <option value="KGS">KGS</option>
+                <option value="BAGS">BAGS</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">UNIT RATE (USD)*</label>
+              <input
+                type="number"
+                step="0.01"
+                value={form.rate}
+                onChange={e => setForm(f => ({ ...f, rate: parseFloat(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">TOTAL AMOUNT (USD)</label>
+              <input
+                type="text"
+                value={`$${(form.quantity * form.rate).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                disabled
+                className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded font-mono font-bold text-emerald-800"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">DELIVERY TERMS</label>
+              <input
+                type="text"
+                value={form.delivery_terms}
+                onChange={e => setForm(f => ({ ...f, delivery_terms: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PORT OF DISCHARGE</label>
+              <input
+                type="text"
+                value={form.port_of_discharge}
+                onChange={e => setForm(f => ({ ...f, port_of_discharge: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-3 pt-3 border-t border-slate-200">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded">
+              CANCEL
+            </button>
+            <button type="submit" className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-xs shadow-xs">
+              SAVE SUPPLIER PI
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// CREATE PRODUCTION PLAN MODAL
+// ═══════════════════════════════════════════════════════════
+
+function CreateProductionPlanModal({ onClose, onSubmit }) {
+  const [form, setForm] = useState({
+    id: `PRD-${Date.now()}`,
+    plan_no: `PRD/IV/2026-${Math.floor(Math.random() * 800 + 100)}`,
+    batch_name: 'Eucalyptus Peeling & Drying Batch',
+    target_product: 'CORE VENEER | EUCALYPTUS CORE VENEER 2.0 MM',
+    raw_material: 'Eucalyptus Timber Logs Grade A',
+    raw_input_qty: 120.0,
+    raw_input_uom: 'MT',
+    planned_output_qty: 90.0,
+    actual_output_qty: 0.0,
+    output_uom: 'CBM',
+    expected_yield_pct: 75.0,
+    actual_yield_pct: 0.0,
+    plant_location: 'Hai Phong Plant 1 - Processing Yard',
+    supervisor: 'SKUMAR.PURCHASE',
+    start_date: new Date().toISOString().split('T')[0],
+    target_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+    status: 'PLANNED',
+    notes: 'Controlled kiln drying to target moisture spec.'
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit(form);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[100] flex items-start justify-center p-3 sm:p-6 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-6 border border-slate-200 overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+          <h2 className="text-sm font-black text-slate-800 uppercase tracking-tight">Create Factory Production Batch Plan</h2>
+          <button onClick={onClose} className="p-1 hover:bg-slate-200 rounded-lg text-slate-500 font-bold">✕</button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PLAN / BATCH NO.*</label>
+              <input
+                type="text"
+                value={form.plan_no}
+                onChange={e => setForm(f => ({ ...f, plan_no: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono font-bold"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">BATCH TITLE*</label>
+              <input
+                type="text"
+                value={form.batch_name}
+                onChange={e => setForm(f => ({ ...f, batch_name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-semibold"
+                required
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">TARGET FINISHED COMMODITY*</label>
+              <input
+                type="text"
+                value={form.target_product}
+                onChange={e => setForm(f => ({ ...f, target_product: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-bold"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">RAW MATERIAL INPUT*</label>
+              <input
+                type="text"
+                value={form.raw_material}
+                onChange={e => setForm(f => ({ ...f, raw_material: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">RAW INPUT QTY (MT)*</label>
+              <input
+                type="number"
+                step="0.01"
+                value={form.raw_input_qty}
+                onChange={e => setForm(f => ({ ...f, raw_input_qty: parseFloat(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PLANNED OUTPUT QTY*</label>
+              <input
+                type="number"
+                step="0.01"
+                value={form.planned_output_qty}
+                onChange={e => setForm(f => ({ ...f, planned_output_qty: parseFloat(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">OUTPUT UOM</label>
+              <select
+                value={form.output_uom}
+                onChange={e => setForm(f => ({ ...f, output_uom: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              >
+                <option value="CBM">CBM</option>
+                <option value="MT">MT</option>
+                <option value="KGS">KGS</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">EXPECTED YIELD (%)</label>
+              <input
+                type="number"
+                step="0.1"
+                value={form.expected_yield_pct}
+                onChange={e => setForm(f => ({ ...f, expected_yield_pct: parseFloat(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PROCESSING FACILITY</label>
+              <input
+                type="text"
+                value={form.plant_location}
+                onChange={e => setForm(f => ({ ...f, plant_location: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">START DATE</label>
+              <input
+                type="date"
+                value={form.start_date}
+                onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">TARGET COMPLETION</label>
+              <input
+                type="date"
+                value={form.target_date}
+                onChange={e => setForm(f => ({ ...f, target_date: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-3 pt-3 border-t border-slate-200">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded">
+              CANCEL
+            </button>
+            <button type="submit" className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-xs shadow-xs">
+              CREATE BATCH PLAN
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

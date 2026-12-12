@@ -1,10 +1,15 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 
-router = APIRouter(prefix="/recruitment", tags=["Recruitment & Talent"])
+router = APIRouter(
+    prefix="/recruitment",
+    tags=["Recruitment & Talent"],
+    dependencies=[Depends(require_permissions("HRDASHBOARDS_ACCESS", "EMPLOYEES_CREATE", "EMPLOYEES_ACCESS"))],
+)
 jd_repo = get_repository("job_requisitions")
 candidate_repo = get_repository("candidates")
 interview_repo = get_repository("interviews")

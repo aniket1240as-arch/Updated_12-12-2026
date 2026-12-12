@@ -17,11 +17,14 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import DataTable from '../common/DataTable';
+import LoadingExecutionModal from './LoadingExecutionModal';
+import OrderExecutionModal from './OrderExecutionModal';
 
 const TABS = [
   { id: 'executions', label: 'PO Milestone Execution', icon: Ship },
   { id: 'documents', label: 'Document Submissions', icon: FileSpreadsheet },
   { id: 'claims', label: 'Delivery Claims', icon: AlertCircle },
+  { id: 'loading', label: 'Loading & Container Packing', icon: Container },
 ];
 
 export default function OrderExecutionView({ initialTab = 'executions' }) {
@@ -44,6 +47,8 @@ export default function OrderExecutionView({ initialTab = 'executions' }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedOrderForDetails, setSelectedOrderForDetails] = useState(null);
+  const [showLoadingModal, setShowLoadingModal] = useState(false);
 
   // Form State
   const [formExec, setFormExec] = useState({
@@ -359,6 +364,26 @@ export default function OrderExecutionView({ initialTab = 'executions' }) {
                     {val}
                   </span>
                 )
+              },
+              {
+                key: 'actions',
+                header: 'ORDER DETAILS',
+                align: 'right',
+                sortable: false,
+                render: (_, row) => (
+                  <button
+                    onClick={() => setSelectedOrderForDetails({
+                      po_number: row.po_no || 'IMP/IV/PO/2026-4',
+                      order_date: row.date || '05-01-2026',
+                      supplier_name: row.supplier_name || 'JOY MA TARA AGRO OIL',
+                      contract_no: row.contract_no || 'JMT-D29-25-26',
+                      grand_total: row.total_amount || 27400.0,
+                    })}
+                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded text-xs font-bold transition shadow-2xs whitespace-nowrap"
+                  >
+                    View Details
+                  </button>
+                )
               }
             ]}
             data={executions}
@@ -459,6 +484,65 @@ export default function OrderExecutionView({ initialTab = 'executions' }) {
               </div>
             }
           />
+        ) : activeTab === 'loading' ? (
+          <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <div>
+                <h3 className="font-black text-slate-800 text-sm uppercase">EXP/IV/ELP Container Loading Slips</h3>
+                <p className="text-xs text-slate-500">Container loading records, seal validation, and multi-PO sourcing</p>
+              </div>
+              <button
+                onClick={() => setShowLoadingModal(true)}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-sm flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>NEW LOADING SLIP</span>
+              </button>
+            </div>
+
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 font-bold uppercase text-[10px] text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Loading Slip #</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Container #</th>
+                    <th className="px-4 py-3">Container Size</th>
+                    <th className="px-4 py-3">Line Seal #</th>
+                    <th className="px-4 py-3">Vehicle / Driver</th>
+                    <th className="px-4 py-3">Source PO(s)</th>
+                    <th className="px-4 py-3 text-right">Net Weight</th>
+                    <th className="px-4 py-3 text-right">Gross Weight</th>
+                    <th className="px-4 py-3 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-bold text-emerald-800 font-mono">EXP/IV/ELP/2026-338</td>
+                    <td className="px-4 py-3 text-slate-600">2026-11-18</td>
+                    <td className="px-4 py-3 font-mono font-bold text-blue-700">MSCU-884102-3</td>
+                    <td className="px-4 py-3 font-bold text-slate-700">40 FT</td>
+                    <td className="px-4 py-3 font-mono text-slate-800">SLX-7801-MSC</td>
+                    <td className="px-4 py-3 text-slate-700">
+                      <div>29C-882.14</div>
+                      <div className="text-[10px] text-slate-400">Nguyen Van Minh</div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-600">PO-2026-00101, PO-2026-00102</td>
+                    <td className="px-4 py-3 text-right font-black text-slate-900">90.00 MT</td>
+                    <td className="px-4 py-3 text-right font-black text-slate-900">94.50 MT</td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        onClick={() => setShowLoadingModal(true)}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded text-xs font-bold"
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         ) : (
           <DataTable
             className="border-0 shadow-none rounded-t-none"
@@ -654,6 +738,21 @@ export default function OrderExecutionView({ initialTab = 'executions' }) {
             </form>
           </div>
         </div>
+      )}
+      {/* Order Execution Details Modal (Screenshots 5, 6, 10) */}
+      {selectedOrderForDetails && (
+        <OrderExecutionModal
+          order={selectedOrderForDetails}
+          onClose={() => setSelectedOrderForDetails(null)}
+        />
+      )}
+
+      {/* Loading & Packing Execution Modal (Screenshot 7) */}
+      {showLoadingModal && (
+        <LoadingExecutionModal
+          onClose={() => setShowLoadingModal(false)}
+          onSave={() => setShowLoadingModal(false)}
+        />
       )}
     </div>
   );

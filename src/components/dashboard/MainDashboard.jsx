@@ -254,9 +254,12 @@ export default function MainDashboard({ onNavigate }) {
       {/* ─────────────────────────────────────────────────────────────
           1. CLASSIC & MODERN CORPORATE HERO BANNER
       ───────────────────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)] print:border-none">
+      <div className="relative overflow-hidden bg-white rounded-2xl border border-slate-200/90 shadow-card print:border-none">
         {/* Subtle Brand Top Accent Bar */}
-        <div className="h-1.5 bg-gradient-to-r from-[#1E40AF] via-[#D97706] to-[#059669]" />
+        <div
+          style={{ background: 'linear-gradient(90deg, var(--erp-primary) 0%, #38bdf8 50%, #2563eb 100%)' }}
+          className="h-1.5"
+        />
 
         <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           {/* Identity & Mission */}
@@ -316,7 +319,8 @@ export default function MainDashboard({ onNavigate }) {
 
             <button 
               onClick={() => onNavigate('export')}
-              className="flex items-center space-x-1.5 px-4 py-2.5 bg-[#1E40AF] hover:bg-blue-800 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all"
+              style={{ backgroundColor: 'var(--erp-primary)' }}
+              className="flex items-center space-x-1.5 px-4 py-2.5 hover:opacity-90 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all"
             >
               <TrendingUp className="w-4 h-4" />
               <span>OPERATIONS</span>

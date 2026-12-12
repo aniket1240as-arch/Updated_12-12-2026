@@ -1,16 +1,21 @@
 import time
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.attendance import (
     AttendancePunchRequest, AttendanceLogResponse,
     LeaveRequestCreate, LeaveRequestResponse
 )
 
-router = APIRouter(prefix="/attendance", tags=["Workforce Attendance & Leaves"])
+_att_base = [Depends(require_permissions(
+    "ATTENDANCES_ACCESS", "ATTENDANCES_CREATE", "ATTENDANCESUMMARYS_ACCESS",
+    "EMPLOYEELEAVES_ACCESS", "EMPLOYEELEAVES_CREATE", "HOLIDAYS_ACCESS", "HRDASHBOARDS_ACCESS"
+))]
+router = APIRouter(prefix="/attendance", tags=["Workforce Attendance & Leaves"], dependencies=_att_base)
 att_repo = get_repository("attendance_logs")
 leave_repo = get_repository("leave_requests")
 emp_repo = get_repository("employees")
@@ -159,7 +164,7 @@ class LeaveApprovalRequest(BaseModel):
     status: str  # APPROVED or REJECTED
     remarks: Optional[str] = None
 
-@router.patch("/leaves/{id}", response_model=ApiResponse[LeaveRequestResponse])
+@router.patch("/leaves/{id}", response_model=ApiResponse[LeaveRequestResponse], dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS", "EMPLOYEES_EDIT"))])
 def update_leave_status(id: str, req: LeaveApprovalRequest):
     target_id = id
     existing = leave_repo.get_by_id(target_id)
@@ -332,7 +337,7 @@ def create_holiday(data: dict):
     return ApiResponse(message="Holiday added and scheduled in corporate calendar", data=created)
 
 # ─── Overtime Logs ────────────────────────────────────────────────────────────
-overtime_router = APIRouter(prefix="/overtime", tags=["Overtime & Extra Hours"])
+overtime_router = APIRouter(prefix="/overtime", tags=["Overtime & Extra Hours"], dependencies=_att_base)
 
 @overtime_router.get("/logs")
 @router.get("/overtime/logs")
@@ -360,8 +365,8 @@ def create_overtime_log(data: dict):
     )
     return ApiResponse(message="Overtime logged", data=data)
 
-@overtime_router.patch("/logs/{id}")
-@router.patch("/overtime/logs/{id}")
+@overtime_router.patch("/logs/{id}", dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS"))])
+@router.patch("/overtime/logs/{id}", dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def update_overtime_status(id: str, data: dict):
     status = data.get("status", "APPROVED")
     approved_by = data.get("approved_by", "HR Manager")
@@ -636,8 +641,8 @@ def save_timesheet(data: dict):
         raise HTTPException(status_code=500, detail=f"Failed to update time sheet: {str(e)}")
 
 
-@router.patch("/timesheets/{id}/status")
-@router.patch("/timesheets/{id}/approve")
+@router.patch("/timesheets/{id}/status", dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS"))])
+@router.patch("/timesheets/{id}/approve", dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def update_timesheet_status(id: str, data: dict):
     status = data.get("status", "APPROVED")
     approver = data.get("approver", "Engagement Director")
@@ -698,7 +703,7 @@ def update_timesheet_status(id: str, data: dict):
     return ApiResponse(message=f"Timesheet {status.lower()} successfully", data=updated or {"id": id, "status": status})
 
 
-@router.post("/timesheets/approve-all")
+@router.post("/timesheets/approve-all", dependencies=[Depends(require_permissions("ATTENDANCES_EDIT", "HRDASHBOARDS_ACCESS"))])
 def approve_all_timesheets(data: dict = None):
     approver = (data or {}).get("approver", "Engagement Director")
     week_start = (data or {}).get("week_start")

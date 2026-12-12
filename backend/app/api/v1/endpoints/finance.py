@@ -1,8 +1,9 @@
 import time
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.finance import (
     SalesOrderCreate, SalesOrderResponse, SalesOrderStatusUpdate,
@@ -14,7 +15,15 @@ from ....models.finance import (
     FinanceSummary
 )
 
-router = APIRouter(prefix="/finance", tags=["Finance & Accounting"])
+router = APIRouter(
+    prefix="/finance",
+    tags=["Finance & Accounting"],
+    dependencies=[Depends(require_permissions(
+        "ACCOUNTRECEIVABLES_ACCESS", "ACCOUNTPAYABLES_ACCESS", "ACCOUNTDASHBOARDS_ACCESS",
+        "CFODASHBOARDS_ACCESS", "SALESORDERS_ACCESS", "PAYMENTLEDGERS_ACCESS",
+        "ACCOUNTAGINGS_ACCESS", "ACCOUNTS_EXPORT_INVOICE_RECEIVABLE_ACCESS", "EXPORTPIS_ACCESS"
+    ))],
+)
 so_repo = get_repository("sales_orders")
 so_items_repo = get_repository("sales_order_items")
 coa_repo = get_repository("chart_of_accounts")

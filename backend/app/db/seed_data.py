@@ -1,12 +1,81 @@
+import json
 import logging
 from ..core.database import db_manager
 from ..core.security import get_password_hash
+from ..core.permissions import DEFAULT_ROLES, normalize_role_input, ALL_PERMISSION_CODES, get_initial_permissions_rows
 
 logger = logging.getLogger("soilex.db.seed")
 
 def seed_database():
     """Populates DuckDB with initial authentic SOILEX Life Science data"""
     try:
+        # 0. Seed Enterprise RBAC Roles (matching staging ERP, Excel roles & enterprise departments)
+        try:
+            existing_roles = db_manager.execute_query("SELECT role_key, is_system FROM roles")
+            existing_role_keys = {r["role_key"] for r in existing_roles}
+            role_dept_map = {r["role_key"]: r["department"] for r in DEFAULT_ROLES}
+            for role_def in DEFAULT_ROLES:
+                if role_def["role_key"] not in existing_role_keys:
+                    db_manager.execute_write(
+                        """INSERT INTO roles (id, role_key, title, department, description, permissions, is_system, status)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')""",
+                        [
+                            role_def["id"],
+                            role_def["role_key"],
+                            role_def["title"],
+                            role_def["department"],
+                            role_def["description"],
+                            json.dumps(role_def["permissions"]),
+                            bool(role_def.get("is_system", True)),
+                        ],
+                    )
+            # Keep ADMIN synced with newly added catalog codes and tighten PURCHASE/OPERATIONS/SALES defaults
+            for rkey in ("ADMIN", "IV_ADMIN", "PURCHASE", "OPERATIONS", "SALES"):
+                tpl = next((x for x in DEFAULT_ROLES if x["role_key"] == rkey), None)
+                if tpl:
+                    db_manager.execute_write(
+                        "UPDATE roles SET permissions = ?, updated_at = CURRENT_TIMESTAMP WHERE role_key = ? AND is_system = TRUE",
+                        [json.dumps(tpl["permissions"]), rkey],
+                    )
+        except Exception as role_err:
+            logger.warning(f"RBAC roles seeding notice: {role_err}")
+
+        # 0b. Seed Granular Permissions Registry
+        try:
+            existing_perms = db_manager.execute_query("SELECT id, title FROM permissions")
+            existing_perm_titles = {str(p["title"]).upper() for p in existing_perms}
+            used_perm_ids = {int(p["id"]) for p in existing_perms}
+            max_id_row = db_manager.execute_query("SELECT COALESCE(MAX(id), 1442) as max_id FROM permissions")
+            fallback_next_id = max(int(max_id_row[0]["max_id"]) if max_id_row else 1442, 1442) + 1
+
+            for perm_def in get_initial_permissions_rows():
+                title_upper = perm_def["title"].upper()
+                if title_upper in existing_perm_titles:
+                    continue
+                perm_id = int(perm_def["id"])
+                if perm_id in used_perm_ids:
+                    while fallback_next_id in used_perm_ids:
+                        fallback_next_id += 1
+                    perm_id = fallback_next_id
+                    fallback_next_id += 1
+                used_perm_ids.add(perm_id)
+                existing_perm_titles.add(title_upper)
+                db_manager.execute_write(
+                    """INSERT INTO permissions (id, title, module_name, display_label, action, is_system, status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    [
+                        perm_id,
+                        title_upper,
+                        perm_def["module_name"],
+                        perm_def["display_label"],
+                        perm_def.get("action", "ACCESS"),
+                        bool(perm_def.get("is_system", True)),
+                        perm_def.get("status", "ACTIVE"),
+                    ],
+                )
+        except Exception as perm_err:
+            logger.warning(f"RBAC permissions seeding notice: {perm_err}")
+
         # 1. Users
         existing_users = db_manager.execute_query("SELECT COUNT(*) as count FROM users")
         if not existing_users or existing_users[0]['count'] == 0:
@@ -14,8 +83,8 @@ def seed_database():
             users = [
                 ("USR-001", "Executive Admin", "admin@soilexlifescience.com", "ADMIN", "Executive Management", get_password_hash("admin123"), "ACTIVE", None),
                 ("USR-002", "Vũ Thị Hoan", "hoan.vu@soilexlifescience.com", "EMPLOYEE", "Sales & Export", get_password_hash("emp123"), "ACTIVE", "EMP-001"),
-                ("USR-003", "Rajesh Sharma", "rajesh.s@soilexlifescience.com", "QUALITY_MANAGER", "Quality Assurance & Lab", get_password_hash("qa123"), "ACTIVE", "EMP-002"),
-                ("USR-004", "Priya Nair", "priya.n@soilexlifescience.com", "HR_MANAGER", "Human Resources", get_password_hash("hr123"), "ACTIVE", "EMP-004"),
+                ("USR-003", "Rajesh Sharma", "rajesh.s@soilexlifescience.com", "QC", "Quality Assurance & Lab", get_password_hash("qa123"), "ACTIVE", "EMP-002"),
+                ("USR-004", "Priya Nair", "priya.n@soilexlifescience.com", "HR", "Human Resources", get_password_hash("hr123"), "ACTIVE", "EMP-004"),
                 ("USR-005", "Nguyễn Văn Hùng", "hung.nguyen@soilexlifescience.com", "EMPLOYEE", "Operations & Supply", get_password_hash("emp123"), "ACTIVE", "EMP-003"),
                 ("USR-006", "Trần Quốc Bảo", "bao.tran@soilexlifescience.com", "EMPLOYEE", "Finance & Accounts", get_password_hash("emp123"), "ACTIVE", "EMP-005"),
             ]
@@ -30,22 +99,157 @@ def seed_database():
                 db_manager.execute_write("UPDATE users SET employee_id = 'EMP-001' WHERE email = 'hoan.vu@soilexlifescience.com' AND employee_id IS NULL")
                 db_manager.execute_write("UPDATE users SET employee_id = 'EMP-002' WHERE email = 'rajesh.s@soilexlifescience.com' AND employee_id IS NULL")
                 db_manager.execute_write("UPDATE users SET employee_id = 'EMP-004' WHERE email = 'priya.n@soilexlifescience.com' AND employee_id IS NULL")
-                
-                # Check if USR-005 and USR-006 exist
-                hung = db_manager.execute_one("SELECT id FROM users WHERE email = 'hung.nguyen@soilexlifescience.com'")
-                if not hung:
+            except Exception:
+                pass
+
+        # Ensure baseline RBAC demo accounts exist
+        extra_dept_users = [
+            ("USR-005", "Nguyễn Văn Hùng", "hung.nguyen@soilexlifescience.com", "EMPLOYEE", "Operations & Supply", "emp123", "EMP-003"),
+            ("USR-006", "Trần Quốc Bảo", "bao.tran@soilexlifescience.com", "EMPLOYEE", "Finance & Accounts", "emp123", "EMP-005"),
+            ("USR-007", "Suresh Kumar (Purchase)", "purchase@ivicl.com", "PURCHASE", "Procurement & Production", "pur123", None),
+            ("USR-008", "Minh Anh (Export Sales)", "sales@ivicl.com", "SALES", "Sales & Export", "sales123", None),
+            ("USR-009", "Lê Văn Tài (Fleet Driver)", "driver@ivicl.com", "DRIVER", "Fleet & Transport", "drv123", None),
+            ("USR-010", "Phạm Thu Hà (Accountant)", "accounts@ivicl.com", "ACCOUNTANT", "Finance & Accounts", "acc123", None),
+            ("USR-011", "Trần Đức Duy (Warehouse)", "warehouse@ivicl.com", "WAREHOUSE_MANAGER", "Warehouse & Inventory", "wh123", None),
+            ("USR-012", "Hoàng Minh (Operations Lead)", "operations@ivicl.com", "OPERATIONS", "Operations & Supply", "ops123", None),
+            ("USR-013", "Vũ Quốc Khánh (CFO)", "cfo@ivicl.com", "CFO", "Finance & Accounts", "cfo123", None),
+            ("USR-014", "Đặng Hải Nam (Import Manager)", "import@ivicl.com", "IMPORT_MANAGER", "Import & Customs", "imp123", None),
+        ]
+        for uid, uname, uemail, urole, udept, upwd, uemp in extra_dept_users:
+            try:
+                found = db_manager.execute_one("SELECT id FROM users WHERE LOWER(email) = ?", [uemail.lower()])
+                if not found:
                     db_manager.execute_write(
-                        "INSERT INTO users (id, name, email, role, department, hashed_password, status, employee_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        ["USR-005", "Nguyễn Văn Hùng", "hung.nguyen@soilexlifescience.com", "EMPLOYEE", "Operations & Supply", get_password_hash("emp123"), "ACTIVE", "EMP-003"]
-                    )
-                bao = db_manager.execute_one("SELECT id FROM users WHERE email = 'bao.tran@soilexlifescience.com'")
-                if not bao:
-                    db_manager.execute_write(
-                        "INSERT INTO users (id, name, email, role, department, hashed_password, status, employee_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        ["USR-006", "Trần Quốc Bảo", "bao.tran@soilexlifescience.com", "EMPLOYEE", "Finance & Accounts", get_password_hash("emp123"), "ACTIVE", "EMP-005"]
+                        "INSERT INTO users (id, name, email, role, department, hashed_password, status, employee_id) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)",
+                        [uid, uname, uemail, urole, udept, get_password_hash(upwd), uemp]
                     )
             except Exception:
                 pass
+
+        # 1b. Import all 57 Excel CSV user rows (55 unique email accounts; duplicates merged with secondary_roles)
+        excel_user_rows = [
+            ("navin", "navin@ivicl.com", "Admin - CEO", "QC", "Yes"),
+            ("Vu Thi Hong Nguyet", "expense.acc@ivicl.com", "Đoàn Thị Nhung", "Account Expense", "Yes"),
+            ("Spice Sales", "spices.sales@ivicl.com", "Admin - CEO", "sales", "Yes"),
+            ("hoàng hà vi", "havi27046@gmail.com", "Nguyễn Vân Hường - bod", "Operations", "Yes"),
+            ("skumar.purchase", "skpurchase@ivicl.com", "CEO", "import purchase", "Yes"),
+            ("ivmeditech.purchase", "ivmedpurchase@ivicl.com", "CEO", "Purchase", "Yes"),
+            ("huỳnh thị tuyết mai", "huynhtuyetmai0311@gmail.com", "pham thị như ý - sales executive", "Employee", "Yes"),
+            ("trần thị huyền", "Tranthihuyen22031993@ gmail. Com", "nguyễn khắc hiếu", "Employee", "Yes"),
+            ("đào thị kim thu", "daothu1986yb@gmail.com", "nguyễn khắc hiếu", "Purchase", "Yes"),
+            ("nguyễn duy khắc hạnh", "hanhndk@gmail.com", "Nguyễn Thị Thanh Thu", "Employee", "Yes"),
+            ("Trân thị tuyết", "tuanbeoyb1979@gmail.com", "nguyễn khắc hiếu", "IV_ADMIN", "Yes"),
+            ("Phạm Văn Phúc", "pvphuc12khla@gmail.com", "Nguyễn Thị Thanh Thu", "Employee", "Yes"),
+            ("Trịnh Tuấn Anh", "tuananh.shiva@gmail.com", "Bùi Thị Xuyến", "Employee", "Yes"),
+            ("Trần Đức Linh", "tranlinh10011989@gmail.com", "Bùi Thị Xuyến", "Employee", "Yes"),
+            ("Nguyễn Vân Hường", "huongsales@ivicl.com", "CEO", "sales", "Yes"),
+            ("heMANT", "hemant.ynb@ivicl.com", "CEO", "Employee", "Yes"),
+            ("Admin", "info@ivicl.com", "Admin - CEO", "Admin", "Yes"),
+            ("Nguyễn Hà Vy", "hcmcoffice@ivicl.com", "pham thị như ý - sales executive", "Employee", "Yes"),
+            ("Vũ Thị Thu Hiếu", "contact03@ivicl.com", "pham thị như ý - sales executive", "sales", "Yes"),
+            ("nguyễn thị ngọc ánh", "sales@libonporcelain.com", "Bùi Thị Xuyến", "Employee", "Yes"),
+            ("lê thanh tú", "sales_01@libonporcelain.com", "Bùi Thị Xuyến", "Employee", "Yes"),
+            ("Nguyễn Đăng Chung", "Chung@libonporcelain.com", "Bùi Thị Xuyến", "Employee", "Yes"),
+            ("Lương Thị Lan Anh", "support@wethreegroup.com", "Nguyễn Thị Mai Trinh", "Admin", "Yes"),
+            ("Nguyễn Thị Mai Trinh", "trinh@wethreegroup.com", "CEO", "Employee", "Yes"),
+            ("Gaurav Sharma", "gaurav@ivmeditech.com", "CEO", "Employee", "Yes"),
+            ("Nguyễn Thị Ngọc", "marketing@libonporcelain.com", "Nguyễn Thị Ngọc", "Admin", "Yes"),
+            ("Lê Minh Ánh", "acc.yb@ivicl.com", "CEO", "Admin", "Yes"),
+            ("Đặng Hồng Hạnh", "spices@ivicl.com", "CEO", "Purchase", "Yes"),
+            ("nguyễn thùy hưng", "operation03@ivicl.com", "Nguyễn Vân Hường - operation manager", "Operations", "Yes"),
+            ("nguyễn thị vân anh", "acc.cmdty@ivicl.com", "Đoàn Thị Nhung", "Account Expense", "Yes"),
+            ("Normal employee", "employee@ivicl.com", "CEO", "Employee", "Yes"),
+            ("Kumar Naveen", "navin@ivicl.com", "CEO", "Purchase", "Yes"),
+            ("Bùi Thị Kim Thanh", "export.acc@ivicl.com", "Đoàn Thị Nhung", "Account Expense", "Yes"),
+            ("Nguyễn Huy Hoàng", "operations02@ivicl.com", "CEO", "Operations", "Yes"),
+            ("Đoàn Thị Nhung", "acc.head@ivicl.com", "CEO", "CFO", "Yes"),
+            ("nguyễn thị phương", "acc.tiles@ivicl.com", "Đoàn Thị Nhung", "Account Expense", "Yes"),
+            ("Dinesh Prasad", "Dinesh@wethreegroup.com", "CEO", "sales", "Yes"),
+            ("nguyễn khắc hiếu", "hieu@wethreegroup.com", "CEO", "Employee", "Yes"),
+            ("Ravi Ghavri", "ravi@wethreegroup.com", "CEO", "Employee", "Yes"),
+            ("Bùi Thị Xuyến", "xuyen@ivicl.com", "CEO", "Employee", "Yes"),
+            ("Nguyễn Thị Thanh Thu", "hr@ivicl.com", "CEO", "HR", "Yes"),
+            ("Phan Thị Hằng", "operation04@wethreegroup.com", "CEO", "Admin", "Yes"),
+            ("Nguyễn Thu Hằng", "payment.acc@ivicl.com", "Đoàn Thị Nhung", "Account Payment", "Yes"),
+            ("đặng thị viễn", "vien@ivicl.com", "CEO", "Account Expense", "No"),
+            ("nguyễn thị tuyết", "sales01@ivicl.com", "CEO", "Purchase", "Yes"),
+            ("nguyen thi mai", "maitn@ivicl.com", "CEO", "Admin", "Yes"),
+            ("Pintu", "pintu@libonporcelain.com", "CEO", "Admin", "Yes"),
+            ("skumar.sales", "sksales@ivicl.com", "CEO", "sales", "Yes"),
+            ("pham thị như ý", "writeus02@wethreegroup.com", "CEO", "Employee", "Yes"),
+            ("Lê Trung Dũng", "Contact05@ivicl.com", "CEO", "Employee", "Yes"),
+            ("Dương Thanh Nhàn", "nhan@ivicl.com", "CEO", "sales", "Yes"),
+            ("Phạm Thị Thanh Hoà", "hoa@ivicl.com", "CEO", "sales", "Yes"),
+            ("Gulati Ankit", "ankit@ivicl.com", "CEO", "Employee", "No"),
+            ("Nguyễn Vân Hường", "Huong@ivicl.com", "CEO", "Operations", "Yes"),
+            ("Ms.Thu", "hr@ivicl.com", "CEO", "Admin", "Yes"),
+            ("HK Trader Test", "hktrader@iv.com", "CEO", "sales", "No"),
+            ("CEO", "admin@iv.com", "CEO", "Admin", "Yes"),
+        ]
+        # Aggregate by normalized email so duplicate rows (navin@ivicl.com, hr@ivicl.com) retain combined roles
+        merged_excel_users = {}
+        for idx, (raw_name, raw_email, raw_parent, raw_role, raw_status) in enumerate(excel_user_rows, start=1):
+            clean_email = "".join(raw_email.split()).lower()
+            clean_name = " ".join(raw_name.split())
+            norm_role = normalize_role_input(raw_role)
+            clean_status = "ACTIVE" if raw_status.strip().lower() in ("yes", "active", "true", "1") else "INACTIVE"
+            if clean_email not in merged_excel_users:
+                merged_excel_users[clean_email] = {
+                    "idx": idx,
+                    "name": clean_name,
+                    "email": clean_email,
+                    "parent_head": raw_parent.strip(),
+                    "role": norm_role,
+                    "secondary_roles": [],
+                    "status": clean_status,
+                }
+            else:
+                entry = merged_excel_users[clean_email]
+                if clean_name not in entry["name"]:
+                    entry["name"] = f"{entry['name']} / {clean_name}"
+                if norm_role != entry["role"] and norm_role not in entry["secondary_roles"]:
+                    entry["secondary_roles"].append(norm_role)
+                if clean_status == "ACTIVE":
+                    entry["status"] = "ACTIVE"
+
+        default_excel_pwd = get_password_hash("ivicl@123")
+        for seq, (_, udata) in enumerate(merged_excel_users.items(), start=101):
+            try:
+                sec_str = ",".join(udata["secondary_roles"]) if udata["secondary_roles"] else None
+                dept_name = role_dept_map.get(udata["role"], "General Staff (Self-Service)")
+                existing_u = db_manager.execute_one("SELECT id FROM users WHERE LOWER(email) = ?", [udata["email"]])
+                if not existing_u:
+                    db_manager.execute_write(
+                        """INSERT INTO users (id, name, email, role, department, hashed_password, status, employee_id, parent_head, secondary_roles)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)""",
+                        [
+                            f"USR-EX-{seq:03d}",
+                            udata["name"],
+                            udata["email"],
+                            udata["role"],
+                            dept_name,
+                            default_excel_pwd,
+                            udata["status"],
+                            udata["parent_head"],
+                            sec_str,
+                        ],
+                    )
+                else:
+                    db_manager.execute_write(
+                        """UPDATE users SET name = ?, role = ?, department = ?, status = ?, parent_head = ?, secondary_roles = ?
+                           WHERE LOWER(email) = ?""",
+                        [
+                            udata["name"],
+                            udata["role"],
+                            dept_name,
+                            udata["status"],
+                            udata["parent_head"],
+                            sec_str,
+                            udata["email"],
+                        ],
+                    )
+            except Exception as ex_err:
+                logger.warning(f"Excel user import notice ({udata['email']}): {ex_err}")
 
 
         # 2. Products (Whole Spices, Commodities, Feed)
@@ -995,6 +1199,126 @@ def seed_database():
                     "INSERT INTO admin_countries (id, name, code, iso3, currency, phone_code, region, customs_status, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     list(ct)
                 )
+
+        # ─────────────────────────────────────────────────────────────
+        # Phase 5: Proforma Invoices, Transactions & Accounts Seeding (matching screenshots)
+        # ─────────────────────────────────────────────────────────────
+        try:
+            pi_count = db_manager.execute_one("SELECT COUNT(*) as c FROM proforma_invoices", [])['c']
+            if pi_count == 0:
+                pis = [
+                    (
+                        "PI-130", "EXP/IV/ES/2026-130", "2026-09-11", "BYR-001", "18 WONDER",
+                        "18TH WONDER FOODS LLP, 18/B, MOHAN LAL STREET, SHYAMBAZAR, KOLKATA, WEST BENGAL, 700004, KOLKATA, WEST BENGAL, INDIA",
+                        "import@18wonderfoods.com", "+91 98300 12345",
+                        "INDIA VIETNAM INTERNATIONAL COMPANY LIMITED",
+                        "2ND FLOOR, NO4B.T1 LANDMARK BUILDING, XUAN TAO, BAC TU LIEM, HA NOI CITY VIETNAM. ZIP CODES - 100,000",
+                        "0105841680", "MB BANK - VND", "IV INTERNATIONAL COMPANY", "22010370036880",
+                        "SKUMAR.SALES", "VIETNAM", "INDIA", "INDIA", "HAI PHONG PORT", "KOLKATA PORT",
+                        "FCL", 0, 1, "CIF (COST, INSURANCE, FREIGHT)", "+-10", "2026-10-01", "2026-11-01",
+                        "SAME AS CONSIGNEE", "SAME AS CONSIGNEE",
+                        "COMMERCIAL INVOICE, PACKING LIST, BILL OF LADING", "CIF KOLKATA PORT",
+                        "100% TTR AGAINST SCAN OF ORIGINAL DOCUMENTS", "Standard export quality tolerance applicable",
+                        "Regular monthly spice shipment", "FLAT", 0.0, 14350.0, 26244.07, 14350.0, 376602404.50, "CONFIRMED"
+                    ),
+                    (
+                        "PI-167", "EXP/IV/ES/2026-167", "2026-10-16", "BYR-002", "CENTURY PLYBOARDS (I) LTD.",
+                        "SURVEY NO 145/147, VILLAGE MOTI CHERAI, TALLUKA BHACHAU, DISTT KUTCH, GUJARAT, INDIA, PIN 370140",
+                        "import.kandla@centuryplay.com", "+91 70891 25062",
+                        "INDIA VIETNAM INTERNATIONAL COMPANY LIMITED",
+                        "2ND FLOOR, NO4B.T1 LANDMARK BUILDING, XUAN TAO, BAC TU LIEM, HA NOI CITY VIETNAM. ZIP CODES - 100,000",
+                        "0105841680", "BIDV BANK", "IV INTERNATIONAL COMPANY", "22010370036880",
+                        "HOAN VU", "VIETNAM", "ALBANIA", "JHK", "ONNE", "ONNE",
+                        "FCL", 0, 2, "TTR - TELEX - B", "+-10", "2026-10-16", "2026-10-16",
+                        "SAME AS CONSIGNEE", "SAME AS CONSIGNEE",
+                        "COMMERCIAL INVOICE, PACKING LIST, BILL OF LADING", "FOB HAI PHONG",
+                        "100% TTR AGAINST SCAN OF ORIGINAL DOCUMENTS", "Wood veneer standard grade A/B",
+                        "Direct port delivery", "FLAT", 5000.0, 56515.75, 26244.07, 61515.75, 1614424363.33, "CONFIRMED"
+                    ),
+                    (
+                        "PI-168", "EXP/IV/ES/2026-168", "2026-11-02", "BYR-003", "AL RAWDAH TRADING LLC",
+                        "BUILDING 4B, DEIRA SOUK MARKET, DUBAI, UNITED ARAB EMIRATES",
+                        "trade@alrawdahtrading.ae", "+971 4 224 8899",
+                        "INDIA VIETNAM INTERNATIONAL COMPANY LIMITED",
+                        "2ND FLOOR, NO4B.T1 LANDMARK BUILDING, XUAN TAO, BAC TU LIEM, HA NOI CITY VIETNAM. ZIP CODES - 100,000",
+                        "0105841680", "MB BANK - VND", "IV INTERNATIONAL COMPANY", "22010370036880",
+                        "PRIYA N", "VIETNAM", "UNITED ARAB EMIRATES", "JEBEL ALI", "HAI PHONG PORT", "JEBEL ALI",
+                        "FCL", 1, 0, "CIF (COST, INSURANCE, FREIGHT)", "+-5", "2026-11-15", "2026-12-15",
+                        "SAME AS CONSIGNEE", "SAME AS CONSIGNEE",
+                        "COMMERCIAL INVOICE, PACKING LIST, BILL OF LADING, PHYTOSANITARY CERTIFICATE", "CIF JEBEL ALI",
+                        "30% ADVANCE, 70% AGAINST BL SCAN", "Moisture max 12%, Foreign matter max 0.5%",
+                        "High priority agro cargo", "PERCENT", 15000.0, 35000.0, 26244.07, 50000.0, 1312203500.00, "DRAFT"
+                    ),
+                ]
+                for p in pis:
+                    db_manager.execute_write(
+                        """INSERT INTO proforma_invoices (
+                            id, pi_no, date, buyer_id, buyer_name, buyer_address, buyer_email, buyer_phone,
+                            exporter_name, exporter_address, tax_code, bank_name, bank_account_name, bank_account_number,
+                            sales_person, country_origin, country_destination, final_destination, port_of_loading, port_of_discharge,
+                            container_type, container_20ft, container_40ft, terms, variation_percent, shipment_from, shipment_to,
+                            notify_party, notify_text, document_list, delivery_terms, payment_terms, terms_conditions,
+                            remarks, advance_type, advance_amount, to_be_paid, exchange_rate, grand_total_usd, grand_total_vnd, status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        list(p)
+                    )
+
+                pi_items = [
+                    ("PII-130-1", "PI-130", "SP-001", "SPICES | MINI CIGAR CASSIA", "KGS", 1.0, 5.0, "5.00 KGS", 2870.0, 14350.0, "Cinnamon roll sticks"),
+                    ("PII-167-1", "PI-167", "VN-001", "CORE VENEER | EUCALYPTUS CORE VENEER 2.0 MM (L: 1270MM, W: 640MM, T: 2MM)", "CBM", 1.0, 100.0, "100.00 CBM", 615.1575, 61515.75, "Eucalyptus veneer for plywood production"),
+                    ("PII-168-1", "PI-168", "SP-002", "SPICES | BLACK PEPPER 550 G/L FAQ", "MT", 1.0, 10.0, "10.00 MT", 5000.0, 50000.0, "ASTA quality cleaned black pepper"),
+                ]
+                for pii in pi_items:
+                    db_manager.execute_write(
+                        "INSERT INTO proforma_invoice_items (id, pi_id, product_id, product_name, unit, pcs_bundle, quantity, total_qty_str, rate_usd, amount_usd, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        list(pii)
+                    )
+        except Exception as pi_err:
+            logger.warning(f"Proforma invoice seeding notice: {pi_err}")
+
+        # Transactions Ledger Seeding (matching screenshot 1)
+        try:
+            tx_count = db_manager.execute_one("SELECT COUNT(*) as c FROM transactions_ledger", [])['c']
+            if tx_count == 0:
+                ledgers = [
+                    ("TX-001", "JV-2026-001", "2026-09-15", "GENERAL", "1010", "Cash & Bank MB Bank VND", "BANK-01", "MB Bank - VND", "DEP-2026-091", 50000.0, 0.0, 50000.0, "USD", "POSTED", "Export remittance received"),
+                    ("TX-002", "EMP-TX-2026-001", "2026-09-20", "EMPLOYEE", "1050", "Employee Salary Advance Account", "EMP-001", "Nguyen Van An", "ADV-EMP-01", 1200.0, 0.0, 1200.0, "USD", "POSTED", "Travel advance for Vietnam tea farm visit"),
+                    ("TX-003", "VND-TX-2026-001", "2026-09-22", "VENDOR", "2010", "Trade Accounts Payable Vendor", "VND-001", "Hai Phong Shipping & Logistics Co.", "INV-HP-992", 0.0, 4500.0, -4500.0, "USD", "POSTED", "Container haulage and port THC handling"),
+                    ("TX-004", "BYR-TX-2026-001", "2026-09-25", "BUYER", "1030", "Accounts Receivable Commercial Buyer", "BYR-001", "18 WONDER FOODS LLP", "EXP/IV/ES/2026-130", 14350.0, 0.0, 14350.0, "USD", "POSTED", "Commercial invoice issued against PI-130"),
+                    ("TX-005", "SUP-TX-2026-001", "2026-09-28", "SUPPLIER", "2020", "Raw Agro Commodity Supplier Payable", "SUP-001", "Joy Ma Tara Agro Oil", "IMP/IV/PO/2026-4", 0.0, 27400.0, -27400.0, "USD", "POSTED", "Purchase commitment for 200 MT De-oiled rice bran"),
+                    ("TX-006", "EXP-EMP-2026-001", "2026-10-02", "EMPLOYEE_EXPENSE", "5040", "Staff Travel & Field Expense", "EMP-002", "Rajesh Sharma", "EXP-CLM-101", 380.0, 0.0, 380.0, "USD", "PENDING_APPROVAL", "QC inspection trip lodging and local transport"),
+                    ("TX-007", "EXP-OFF-2026-001", "2026-10-05", "OFFICE_EXPENSE", "5010", "Office Rent & Facility Overhead", "VND-002", "Landmark Tower Hanoi", "RENT-OCT-26", 2400.0, 0.0, 2400.0, "USD", "POSTED", "October 2026 office lease and maintenance"),
+                    ("TX-008", "SAL-PAY-2026-001", "2026-10-10", "SALARY_PAYMENT", "5000", "Executive & Operations Payroll Expense", "EMP-ALL", "SOILEX Monthly Payroll Disbursement", "SAL-SEP-26", 48500.0, 0.0, 48500.0, "USD", "POSTED", "Direct bank transfer payroll disbursement"),
+                ]
+                for l in ledgers:
+                    db_manager.execute_write(
+                        "INSERT INTO transactions_ledger (id, entry_number, date, ledger_type, account_code, account_name, party_id, party_name, reference_no, debit, credit, balance, currency, status, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        list(l)
+                    )
+        except Exception as tx_err:
+            logger.warning(f"Transactions ledger seeding notice: {tx_err}")
+
+        # Accounts Payments Seeding (matching screenshot 4)
+        try:
+            pay_count = db_manager.execute_one("SELECT COUNT(*) as c FROM accounts_payments", [])['c']
+            if pay_count == 0:
+                payments = [
+                    ("ACC-PAY-001", "EXP-PAY-2026-001", "EXPORT_EXPENSE", "OUTFLOW", "2026-09-18", "Hai Phong Port Authority", "BL-MEDU-99201", 3200.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "SETTLED", "Customs clearance and port export duty"),
+                    ("ACC-PAY-002", "REC-PAY-2026-001", "INVOICE_RECEIVABLE", "INFLOW", "2026-09-22", "18 WONDER FOODS LLP", "EXP/IV/ES/2026-130", 14350.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "CONFIRMED", "Final payment settlement for Cassia shipment"),
+                    ("ACC-PAY-003", "ADV-PI-2026-001", "ADVANCE_PAYMENT_PI", "INFLOW", "2026-09-25", "AL RAWDAH TRADING LLC", "EXP/IV/ES/2026-168", 15000.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "CONFIRMED", "30% advance deposit for Black Pepper contract"),
+                    ("ACC-PAY-004", "PUR-PAY-2026-001", "PURCHASE_PAYABLE", "OUTFLOW", "2026-09-28", "Joy Ma Tara Agro Oil", "IMP/IV/PO/2026-4", 27400.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "PENDING", "Supplier payment due upon original doc arrival"),
+                    ("ACC-PAY-005", "ADV-PO-2026-001", "ADVANCE_PAYMENT_PO", "OUTFLOW", "2026-10-01", "Kerala Spice Farm Consortium", "IMP/IV/PO/2026-2", 10000.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "SETTLED", "Farmer procurement guarantee deposit"),
+                    ("ACC-PAY-006", "TRK-PAY-2026-001", "TRUCKING_PAYMENT", "OUTFLOW", "2026-10-04", "MSC Logistics Trucking Fleet", "TRK-EXP-338", 1850.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "SETTLED", "Container drayage from factory to Hai Phong berth"),
+                    ("ACC-PAY-007", "CNT-PAY-2026-001", "CONTAINER_PAYMENT", "OUTFLOW", "2026-10-06", "COSCO Shipping Line Vietnam", "COSCO-CNT-091", 4600.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "SETTLED", "Ocean freight and 40ft container deposit"),
+                    ("ACC-PAY-008", "ALL-PAY-2026-001", "ALL_PAYMENT", "OUTFLOW", "2026-10-08", "Vinalines Maritime Insurance", "INS-SLX-2026", 920.0, "USD", 1.0, "MB BANK - VND", "WIRE_TRANSFER", "SETTLED", "Marine transit insurance cover note"),
+                ]
+                for pm in payments:
+                    db_manager.execute_write(
+                        "INSERT INTO accounts_payments (id, payment_no, type, direction, date, party_name, reference_no, amount, currency, exchange_rate, bank_name, payment_mode, status, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        list(pm)
+                    )
+        except Exception as pay_err:
+            logger.warning(f"Accounts payments seeding notice: {pay_err}")
 
     except Exception as e:
         logger.error(f"Error seeding database: {e}")

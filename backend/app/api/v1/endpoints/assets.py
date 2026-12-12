@@ -1,15 +1,20 @@
 import uuid
 from typing import List, Optional, Any, Dict
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from ....repositories import get_repository
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.asset import (
     AssetCreate, AssetUpdate, AssetResponse,
     AssetTypeCreate, AssetTypeUpdate, AssetTypeResponse
 )
 
-router = APIRouter(prefix="/assets", tags=["Assets Management"])
+router = APIRouter(
+    prefix="/assets",
+    tags=["Assets Management"],
+    dependencies=[Depends(require_permissions("ASSETS_ACCESS", "ASSETS_ACCESS_OWN", "ASSETTYPES_ACCESS", "HRDASHBOARDS_ACCESS"))],
+)
 
 asset_repo = get_repository("assets")
 type_repo = get_repository("asset_types")

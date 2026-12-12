@@ -1,10 +1,15 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 
-router = APIRouter(prefix="/performance", tags=["Performance & Appraisals"])
+router = APIRouter(
+    prefix="/performance",
+    tags=["Performance & Appraisals"],
+    dependencies=[Depends(require_permissions("HRDASHBOARDS_ACCESS", "EMPLOYEES_ACCESS"))],
+)
 
 @router.get("/goals")
 def get_performance_goals(employee_id: Optional[str] = None, quarter: Optional[str] = None):

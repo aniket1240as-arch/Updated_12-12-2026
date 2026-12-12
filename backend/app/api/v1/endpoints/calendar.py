@@ -1,11 +1,16 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.calendar import CalendarEventCreate, CalendarEventResponse
 
-router = APIRouter(prefix="/calendar", tags=["Operational Calendar & Scheduler"])
+router = APIRouter(
+    prefix="/calendar",
+    tags=["Operational Calendar & Scheduler"],
+    dependencies=[Depends(require_permissions("TODOCALENDARS_ACCESS", "HOLIDAYS_ACCESS", "EMPLOYEECARBOOKINGS_ACCESS"))],
+)
 repo = get_repository("calendar_events")
 
 @router.get("/events", response_model=ApiResponse[List[CalendarEventResponse]])

@@ -18,6 +18,11 @@ class PurchaseOrderItemBase(BaseModel):
     amount: float = 0.0
     quality_grade: Optional[str] = None
     required_by_date: Optional[str] = None
+    category_size: Optional[str] = "COMMODITY"
+    packing: Optional[str] = "BULK IN A CONTAINER"
+    tolerance_percent: Optional[str] = "+-10"
+    port_of_discharge: Optional[str] = None
+    invoice_value_usd: Optional[float] = 0.0
 
 class PurchaseOrderItemCreate(PurchaseOrderItemBase):
     pass
@@ -36,11 +41,22 @@ class PurchaseOrderBase(BaseModel):
     expected_delivery_date: Optional[str] = None
     currency: str = "USD"
     exchange_rate: float = 1.0
-    payment_terms: str = "Net 30"
-    incoterms: str = "FOB"
+    payment_terms: str = "DA"
+    incoterms: str = "CFR"
     incoterms_location: Optional[str] = None
     delivery_warehouse: str = "Hanoi HQ"
     remarks: Optional[str] = None
+    contract_no: Optional[str] = None
+    purchase_manager: Optional[str] = "SKUMAR.PURCHASE"
+    country_origin: Optional[str] = "INDIA"
+    country_destination: Optional[str] = "VIETNAM"
+    shipment_from: Optional[str] = None
+    shipment_to: Optional[str] = None
+    shipment_mode: Optional[str] = "SEA"
+    delivery_terms: Optional[str] = "CFR"
+    tolerance_percent: Optional[str] = "+-10"
+    invoice_value_usd: Optional[float] = 0.0
+    port_of_discharge: Optional[str] = "HAI PHONG PORT VIETNAM"
 
 class PurchaseOrderCreate(PurchaseOrderBase):
     items: List[PurchaseOrderItemCreate] = []

@@ -1,14 +1,15 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.product import ProductCreate, ProductUpdate, ProductResponse
 
 router = APIRouter(prefix="/products", tags=["Commodity & Spices Catalog"])
 repo = get_repository("products")
 
-@router.get("", response_model=ApiResponse[List[ProductResponse]])
+@router.get("", response_model=ApiResponse[List[ProductResponse]], dependencies=[Depends(require_permissions("PRODUCTS_ACCESS", "PRODUCTSUPPLIERS_ACCESS", "COMMON_MASTERS_ACCESS", "EXPORTPIS_ACCESS", "EXPORTPURCHASEORDERS_ACCESS"))])
 def get_products(
     category: Optional[str] = Query(None, description="Category filter (e.g. 'Whole Spices')"),
     search: Optional[str] = Query(None, description="Search term for name or origin")
@@ -31,14 +32,14 @@ def get_products(
         data=[ProductResponse(**p) for p in all_products]
     )
 
-@router.get("/{id}", response_model=ApiResponse[ProductResponse])
+@router.get("/{id}", response_model=ApiResponse[ProductResponse], dependencies=[Depends(require_permissions("PRODUCTS_ACCESS", "PRODUCTSUPPLIERS_ACCESS", "COMMON_MASTERS_ACCESS"))])
 def get_product_by_id(id: str):
     product = repo.get_by_id(id)
     if not product:
         raise HTTPException(status_code=404, detail=f"Product with id {id} not found")
     return ApiResponse(data=ProductResponse(**product))
 
-@router.post("", response_model=ApiResponse[ProductResponse], status_code=201)
+@router.post("", response_model=ApiResponse[ProductResponse], status_code=201, dependencies=[Depends(require_permissions("PRODUCTS_CREATE"))])
 def create_product(product_in: ProductCreate):
     new_id = f"PRD-{int(time.time() * 1000) % 1000000}"
     data = product_in.model_dump()
@@ -50,7 +51,7 @@ def create_product(product_in: ProductCreate):
         data=ProductResponse(**created)
     )
 
-@router.put("/{id}", response_model=ApiResponse[ProductResponse])
+@router.put("/{id}", response_model=ApiResponse[ProductResponse], dependencies=[Depends(require_permissions("PRODUCTS_EDIT"))])
 def update_product(id: str, product_in: ProductUpdate):
     existing = repo.get_by_id(id)
     if not existing:
@@ -62,7 +63,7 @@ def update_product(id: str, product_in: ProductUpdate):
         data=ProductResponse(**updated)
     )
 
-@router.delete("/{id}", response_model=ApiResponse[dict])
+@router.delete("/{id}", response_model=ApiResponse[dict], dependencies=[Depends(require_permissions("PRODUCTS_EDIT", "COMMON_MASTERS_ACCESS"))])
 def delete_product(id: str):
     existing = repo.get_by_id(id)
     if not existing:

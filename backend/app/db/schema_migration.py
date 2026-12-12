@@ -16,6 +16,33 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Granular RBAC Roles Registry
+CREATE TABLE IF NOT EXISTS roles (
+    id INTEGER PRIMARY KEY,
+    role_key VARCHAR UNIQUE NOT NULL,
+    title VARCHAR NOT NULL,
+    department VARCHAR NOT NULL,
+    description VARCHAR,
+    permissions VARCHAR NOT NULL,
+    is_system BOOLEAN DEFAULT FALSE,
+    status VARCHAR DEFAULT 'ACTIVE',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Granular Permissions Catalog Registry
+CREATE TABLE IF NOT EXISTS permissions (
+    id INTEGER PRIMARY KEY,
+    title VARCHAR UNIQUE NOT NULL,
+    module_name VARCHAR NOT NULL,
+    display_label VARCHAR NOT NULL,
+    action VARCHAR DEFAULT 'ACCESS',
+    is_system BOOLEAN DEFAULT FALSE,
+    status VARCHAR DEFAULT 'ACTIVE',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Commodity Products (Spices, Grains, Animal Feed)
 CREATE TABLE IF NOT EXISTS products (
     id VARCHAR PRIMARY KEY,
@@ -1183,6 +1210,104 @@ CREATE TABLE IF NOT EXISTS debit_credit_notes (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS proforma_invoices (
+    id VARCHAR PRIMARY KEY,
+    pi_no VARCHAR UNIQUE NOT NULL,
+    date VARCHAR NOT NULL,
+    buyer_id VARCHAR,
+    buyer_name VARCHAR NOT NULL,
+    buyer_address VARCHAR,
+    buyer_email VARCHAR,
+    buyer_phone VARCHAR,
+    exporter_name VARCHAR DEFAULT 'INDIA VIETNAM INTERNATIONAL COMPANY LIMITED',
+    exporter_address VARCHAR DEFAULT '2ND FLOOR, NO4B.T1 LANDMARK BUILDING, XUAN TAO, BAC TU LIEM, HA NOI CITY VIETNAM. ZIP CODES - 100,000',
+    tax_code VARCHAR DEFAULT '0105841680',
+    bank_name VARCHAR DEFAULT 'MB BANK - VND',
+    bank_account_name VARCHAR DEFAULT 'IV INTERNATIONAL COMPANY',
+    bank_account_number VARCHAR DEFAULT '22010370036880',
+    sales_person VARCHAR,
+    country_origin VARCHAR DEFAULT 'VIETNAM',
+    country_destination VARCHAR DEFAULT 'INDIA',
+    final_destination VARCHAR DEFAULT 'INDIA',
+    port_of_loading VARCHAR DEFAULT 'HAI PHONG PORT',
+    port_of_discharge VARCHAR DEFAULT 'KOLKATA PORT',
+    container_type VARCHAR DEFAULT 'FCL',
+    container_20ft INTEGER DEFAULT 0,
+    container_40ft INTEGER DEFAULT 1,
+    terms VARCHAR DEFAULT 'CIF (COST, INSURANCE, FREIGHT)',
+    variation_percent VARCHAR DEFAULT '+-10',
+    shipment_from VARCHAR,
+    shipment_to VARCHAR,
+    notify_party VARCHAR DEFAULT 'SAME AS CONSIGNEE',
+    notify_text VARCHAR DEFAULT 'SAME AS CONSIGNEE',
+    document_list VARCHAR DEFAULT 'COMMERCIAL INVOICE, PACKING LIST, BILL OF LADING',
+    delivery_terms VARCHAR,
+    payment_terms VARCHAR DEFAULT '100% TTR AGAINST SCAN OF ORIGINAL DOCUMENTS',
+    terms_conditions VARCHAR,
+    remarks VARCHAR,
+    advance_type VARCHAR DEFAULT 'FLAT',
+    advance_amount DOUBLE DEFAULT 0.0,
+    to_be_paid DOUBLE DEFAULT 0.0,
+    exchange_rate DOUBLE DEFAULT 26244.07,
+    grand_total_usd DOUBLE DEFAULT 0.0,
+    grand_total_vnd DOUBLE DEFAULT 0.0,
+    status VARCHAR DEFAULT 'DRAFT',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS proforma_invoice_items (
+    id VARCHAR PRIMARY KEY,
+    pi_id VARCHAR NOT NULL,
+    product_id VARCHAR,
+    product_name VARCHAR NOT NULL,
+    unit VARCHAR DEFAULT 'MT',
+    pcs_bundle DOUBLE DEFAULT 1.0,
+    quantity DOUBLE DEFAULT 0.0,
+    total_qty_str VARCHAR,
+    rate_usd DOUBLE DEFAULT 0.0,
+    amount_usd DOUBLE DEFAULT 0.0,
+    remarks VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS transactions_ledger (
+    id VARCHAR PRIMARY KEY,
+    entry_number VARCHAR UNIQUE NOT NULL,
+    date VARCHAR NOT NULL,
+    ledger_type VARCHAR NOT NULL,
+    account_code VARCHAR,
+    account_name VARCHAR NOT NULL,
+    party_id VARCHAR,
+    party_name VARCHAR,
+    reference_no VARCHAR,
+    debit DOUBLE DEFAULT 0.0,
+    credit DOUBLE DEFAULT 0.0,
+    balance DOUBLE DEFAULT 0.0,
+    currency VARCHAR DEFAULT 'USD',
+    status VARCHAR DEFAULT 'POSTED',
+    remarks VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS accounts_payments (
+    id VARCHAR PRIMARY KEY,
+    payment_no VARCHAR UNIQUE NOT NULL,
+    type VARCHAR NOT NULL,
+    direction VARCHAR NOT NULL,
+    date VARCHAR NOT NULL,
+    party_name VARCHAR NOT NULL,
+    reference_no VARCHAR,
+    amount DOUBLE DEFAULT 0.0,
+    currency VARCHAR DEFAULT 'USD',
+    exchange_rate DOUBLE DEFAULT 1.0,
+    bank_name VARCHAR DEFAULT 'MB BANK - VND',
+    payment_mode VARCHAR DEFAULT 'WIRE_TRANSFER',
+    status VARCHAR DEFAULT 'CONFIRMED',
+    remarks VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 """
 
 def init_db_schema():
@@ -1191,8 +1316,35 @@ def init_db_schema():
         db_manager.execute_script(SCHEMA_SQL)
         for stmt in [
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id VARCHAR",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_head VARCHAR",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS secondary_roles VARCHAR",
             "ALTER TABLE payroll_records ADD COLUMN IF NOT EXISTS overtime_hours DOUBLE DEFAULT 0.0",
             "ALTER TABLE payroll_records ADD COLUMN IF NOT EXISTS overtime_pay DOUBLE DEFAULT 0.0",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS contract_no VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS purchase_manager VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS country_origin VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS country_destination VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS shipment_from VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS shipment_to VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS shipment_mode VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS delivery_terms VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS tolerance_percent VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS invoice_value_usd DOUBLE",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS port_of_discharge VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS category_size VARCHAR",
+            "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS packing VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS contract_no VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS country_origin VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS country_destination VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS final_destination VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS port_of_loading VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS port_of_discharge VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS shipment_from VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS shipment_to VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS shipment_mode VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS delivery_terms VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS tolerance_percent VARCHAR",
+            "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS grand_total_vnd DOUBLE",
         ]:
             try:
                 db_manager.execute_write(stmt)

@@ -1,7 +1,8 @@
 import uuid
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.inventory import (
     InventoryItemCreate,
@@ -10,7 +11,12 @@ from ....models.inventory import (
     WarehouseDamageCreate
 )
 
-router = APIRouter()
+router = APIRouter(
+    dependencies=[Depends(require_permissions(
+        "WAREHOUSES_ACCESS", "STOCKLOTS_ACCESS", "STOCKIN_GRN_ACCESS",
+        "WHDELIVERIES_ACCESS", "WHDELIVERYRETURNS_ACCESS", "WHDAMAGELOSS_ACCESS", "PRODUCTS_ACCESS"
+    ))]
+)
 
 @router.get("/items", response_model=ApiResponse[Dict[str, Any]])
 def get_inventory_items(

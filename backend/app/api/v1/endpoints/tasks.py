@@ -1,9 +1,10 @@
 import time
 import json
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.task import (
     WorkspaceTaskCreate, 
@@ -13,7 +14,11 @@ from ....models.task import (
     WorkspaceTaskCommentCreate
 )
 
-router = APIRouter(prefix="/tasks", tags=["Workspace & Task Planner"])
+router = APIRouter(
+    prefix="/tasks",
+    tags=["Workspace & Task Planner"],
+    dependencies=[Depends(require_permissions("TASK_MANAGEMENT_ACCESS", "TODODASHBOARDS_ACCESS", "TODOTASKS_ACCESS", "TODOWORKSPACES_ACCESS"))],
+)
 
 def ensure_schema(db):
     """Ensures ServiceNow & Jira lifecycle columns exist in DuckDB workspace_tasks."""

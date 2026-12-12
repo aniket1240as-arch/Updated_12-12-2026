@@ -1,72 +1,63 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import {
+  getUserPermissions,
+  hasPermission as rbacHasPermission,
+  hasAnyPermission as rbacHasAnyPermission,
+  canAccessTab as rbacCanAccessTab,
+  normalizeRoleKey,
+} from '../utils/rbac';
 
 const AuthContext = createContext(null);
-
-// Demo credentials for offline / UT use (when backend is not running)
-const DEMO_USERS = {
-  'admin@soilexlifescience.com': {
-    password: 'admin123',
-    profile: { id: 'USR-001', name: 'System Admin', email: 'admin@soilexlifescience.com', role: 'ADMIN', department: 'Administration', status: 'ACTIVE' }
-  },
-  'priya.n@soilexlifescience.com': {
-    password: 'hr123',
-    profile: { id: 'USR-004', name: 'Priya Nair', email: 'priya.n@soilexlifescience.com', role: 'HR_MANAGER', department: 'Human Resources', employee_id: 'EMP-004', status: 'ACTIVE' }
-  },
-  'hoan.vu@soilexlifescience.com': {
-    password: 'emp123',
-    altPassword: 'trade123',
-    profile: { id: 'USR-002', name: 'Vũ Thị Hoan', email: 'hoan.vu@soilexlifescience.com', role: 'EMPLOYEE', department: 'Sales & Export', employee_id: 'EMP-001', status: 'ACTIVE' }
-  },
-  'rajesh.s@soilexlifescience.com': {
-    password: 'qa123',
-    profile: { id: 'USR-003', name: 'Rajesh Sharma', email: 'rajesh.s@soilexlifescience.com', role: 'QUALITY_MANAGER', department: 'Quality Assurance', employee_id: 'EMP-002', status: 'ACTIVE' }
-  },
-  'hung.nguyen@soilexlifescience.com': {
-    password: 'emp123',
-    profile: { id: 'USR-005', name: 'Nguyễn Văn Hùng', email: 'hung.nguyen@soilexlifescience.com', role: 'EMPLOYEE', department: 'Operations & Supply', employee_id: 'EMP-003', status: 'ACTIVE' }
-  },
-  'bao.tran@soilexlifescience.com': {
-    password: 'emp123',
-    profile: { id: 'USR-006', name: 'Trần Quốc Bảo', email: 'bao.tran@soilexlifescience.com', role: 'EMPLOYEE', department: 'Finance & Accounts', employee_id: 'EMP-005', status: 'ACTIVE' }
-  },
-};
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('soilex_token'));
   const [loading, setLoading] = useState(true);
+  const [authConfig, setAuthConfig] = useState({
+    env: 'development',
+    exposeDemoLogin: false,
+    allowDemoSwitch: false,
+  });
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('soilex_token');
+    localStorage.removeItem('soilex_user');
+    api.setToken(null);
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    api.getAuthConfig().then((cfg) => {
+      if (cfg) setAuthConfig(cfg);
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleUnauthorized = () => logout();
+    window.addEventListener('soilex:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('soilex:unauthorized', handleUnauthorized);
+  }, [logout]);
 
   useEffect(() => {
     if (token) {
       api.setToken(token);
-
-      // Try live backend first
-      api.getProfile().then(profile => {
+      api.getProfile().then((profile) => {
         if (profile) {
+          localStorage.setItem('soilex_user', JSON.stringify(profile));
           setUser(profile);
         } else {
-          // If backend is offline, try restoring user from localStorage
-          const savedUser = localStorage.getItem('soilex_user');
-          if (savedUser) {
-            try {
-              setUser(JSON.parse(savedUser));
-            } catch {
-              logout();
-            }
-          } else {
-            logout();
-          }
+          logout();
         }
         setLoading(false);
       });
     } else {
       setLoading(false);
     }
-  }, []);
+  }, [token, logout]);
 
   const login = async (email, password) => {
-    // Try live backend first
     const result = await api.login(email, password);
     if (result && result.accessToken) {
       const newToken = result.accessToken;
@@ -77,20 +68,10 @@ export function AuthProvider({ children }) {
       setUser(result.user);
       return { success: true };
     }
-
-    // Fallback: offline / demo credential check
-    const demo = DEMO_USERS[email.toLowerCase()];
-    if (demo && (demo.password === password || demo.altPassword === password)) {
-      const demoToken = 'DEMO_TOKEN_OFFLINE_' + Date.now();
-      localStorage.setItem('soilex_token', demoToken);
-      localStorage.setItem('soilex_user', JSON.stringify(demo.profile));
-      api.setToken(demoToken);
-      setToken(demoToken);
-      setUser(demo.profile);
-      return { success: true };
-    }
-
-    return { success: false, message: 'Invalid email or password. Check credentials or start the backend server.' };
+    return {
+      success: false,
+      message: 'Invalid email or password, inactive account, or backend unavailable.',
+    };
   };
 
   const switchUser = async (email) => {
@@ -104,31 +85,42 @@ export function AuthProvider({ children }) {
       setUser(result.user);
       return { success: true, user: result.user };
     }
+    return { success: false, message: 'Switch rejected: insufficient permissions or inactive user.' };
+  };
 
-    const demo = DEMO_USERS[email.toLowerCase()];
-    if (demo) {
-      const demoToken = 'DEMO_TOKEN_OFFLINE_' + Date.now();
-      localStorage.setItem('soilex_token', demoToken);
-      localStorage.setItem('soilex_user', JSON.stringify(demo.profile));
-      api.setToken(demoToken);
-      setToken(demoToken);
-      setUser(demo.profile);
-      return { success: true, user: demo.profile };
+  const refreshProfile = useCallback(async () => {
+    const profile = await api.getProfile();
+    if (profile) {
+      localStorage.setItem('soilex_user', JSON.stringify(profile));
+      setUser(profile);
     }
+  }, []);
 
-    return { success: false, message: 'User not found' };
-  };
-
-  const logout = () => {
-    localStorage.removeItem('soilex_token');
-    localStorage.removeItem('soilex_user');
-    api.setToken(null);
-    setToken(null);
-    setUser(null);
-  };
+  const permissions = getUserPermissions(user);
+  const normalizedRole = normalizeRoleKey(user?.role);
+  const hasPermission = useCallback((permCode) => rbacHasPermission(user, permCode), [user]);
+  const hasAnyPermission = useCallback((permCodes) => rbacHasAnyPermission(user, permCodes), [user]);
+  const canAccessTab = useCallback((tabId) => rbacCanAccessTab(user, tabId), [user]);
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, switchUser, isAuthenticated: !!user }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        authConfig,
+        login,
+        logout,
+        switchUser,
+        refreshProfile,
+        permissions,
+        normalizedRole,
+        hasPermission,
+        hasAnyPermission,
+        canAccessTab,
+        isAuthenticated: !!user,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

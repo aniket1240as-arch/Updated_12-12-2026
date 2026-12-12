@@ -1,11 +1,12 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from typing import Dict, Any, List
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 
 router = APIRouter(prefix="/reports", tags=["Analytics & Export Audit"])
 
-@router.get("/export-revenue", response_model=ApiResponse[Dict[str, Any]])
+@router.get("/export-revenue", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permissions("REPORTS_ACCESS", "REPORT_EXPENSES_ACCESS", "REPORT_SHIPMENT_STATUS_ACCESS"))])
 def get_export_revenue_analytics():
     # Monthly breakdown for chart widgets
     data = {
@@ -25,7 +26,7 @@ def get_export_revenue_analytics():
     }
     return ApiResponse(message="Export revenue analytics retrieved", data=data)
 
-@router.get("/audit-logs", response_model=ApiResponse[List[Dict[str, Any]]])
+@router.get("/audit-logs", response_model=ApiResponse[List[Dict[str, Any]]], dependencies=[Depends(require_permissions("SYSTEM_AUDIT_LOGS_ACCESS", "REPORTS_ACCESS", "EXPORTLOADINGQCS_ACCESS"))])
 def get_audit_logs():
     logs = [
         {"id": "AUD-101", "action": "EXPORT_INVOICE_GENERATED", "user": "Vũ Thị Hoan", "detail": "Generated BL MEDU-BL-99201 for Dubai", "timestamp": "2026-09-05 14:20:10"},

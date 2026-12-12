@@ -1,7 +1,8 @@
 import uuid
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.operations import (
     OrderExecutionCreate,
@@ -12,7 +13,15 @@ from ....models.operations import (
     DeliveryClaimUpdate
 )
 
-router = APIRouter()
+router = APIRouter(
+    dependencies=[Depends(require_permissions(
+        "ORDEREXECUTIONS_ACCESS", "ORDERMANAGEMENT_ACCESS", "ORDERDOCUMENTSUBMISSIONS_ACCESS",
+        "EXPORTINVOICEAWBDOCUMENTS_ACCESS", "EXPORTINVOICECLAIMS_ACCESS",
+        "IMPORTEXECUTIONS_ACCESS", "IMPORTDOCUMENTSUBMISSIONS_ACCESS", "IMPORTCLAIMS_ACCESS",
+        "EXPORTOPERATIONDASHBOARDS_ACCESS", "EXPORTCONTAINERBOOKS_ACCESS",
+        "EXPORTDISPATCHPLANS_ACCESS", "EXPORTINVOICEPACKINGS_ACCESS"
+    ))]
+)
 
 # ─────────────────────────────────────────────────────────────
 # Order Executions

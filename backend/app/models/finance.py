@@ -17,6 +17,11 @@ class SalesOrderItemBase(BaseModel):
     discount_percent: float = 0.0
     amount: float = 0.0
     warehouse: str = "Hanoi HQ"
+    category_size: Optional[str] = "COMMODITY"
+    packing: Optional[str] = "BULK IN A CONTAINER"
+    tolerance_percent: Optional[str] = "+-10"
+    port_of_discharge: Optional[str] = None
+    invoice_value_usd: Optional[float] = 0.0
 
 class SalesOrderItemCreate(SalesOrderItemBase):
     pass
@@ -36,13 +41,25 @@ class SalesOrderBase(BaseModel):
     order_date: str
     delivery_date: Optional[str] = None
     currency: str = "USD"
-    exchange_rate: float = 1.0
-    payment_terms: str = "LC at Sight"
-    incoterms: str = "FOB"
+    exchange_rate: float = 26244.07
+    payment_terms: str = "100% TTR AGAINST SCAN OF ORIGINAL DOCUMENTS"
+    incoterms: str = "CIF"
     incoterms_location: Optional[str] = None
     salesperson: Optional[str] = None
     territory: Optional[str] = None
     remarks: Optional[str] = None
+    contract_no: Optional[str] = None
+    country_origin: Optional[str] = "VIETNAM"
+    country_destination: Optional[str] = "INDIA"
+    final_destination: Optional[str] = "INDIA"
+    port_of_loading: Optional[str] = "HAI PHONG PORT"
+    port_of_discharge: Optional[str] = "KOLKATA PORT"
+    shipment_from: Optional[str] = None
+    shipment_to: Optional[str] = None
+    shipment_mode: Optional[str] = "SEA"
+    delivery_terms: Optional[str] = "CIF"
+    tolerance_percent: Optional[str] = "+-10"
+    grand_total_vnd: Optional[float] = 0.0
 
 class SalesOrderCreate(SalesOrderBase):
     items: List[SalesOrderItemCreate] = []

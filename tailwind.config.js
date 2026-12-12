@@ -39,10 +39,13 @@ export default {
       },
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       boxShadow: {
-        card: '0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03)',
-        'card-hover': '0 4px 6px -1px rgba(30, 64, 175, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.04)',
+        card: '0 1px 3px 0 rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.03)',
+        'card-hover': '0 10px 25px -5px rgba(15, 138, 75, 0.09), 0 4px 10px -4px rgba(15, 23, 42, 0.05)',
+        glass: '0 8px 32px rgba(15, 23, 42, 0.06)',
       }
     },
   },

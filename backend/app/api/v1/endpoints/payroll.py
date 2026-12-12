@@ -2,12 +2,13 @@ import time
 import io
 import csv
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query, Response
-from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from typing import Dict, Any, List, Optional
 import logging
 logger = logging.getLogger(__name__)
 from ....repositories import get_repository
 from ....core.database import db_manager
+from ....core.deps import assert_self_or_permissions, require_permissions
 from ....models.common import ApiResponse
 from ....models.payroll import PayrollRecordResponse, PayrollGenerateRequest
 
@@ -39,9 +40,19 @@ def parse_iso_date(d_str: str) -> Optional[datetime]:
 
 # ─── Payroll Slips / Records ──────────────────────────────────────────────────
 @router.get("/records", response_model=ApiResponse[List[PayrollRecordResponse]])
-def get_payroll_records(month_year: Optional[str] = Query(None)):
+def get_payroll_records(
+    month_year: Optional[str] = Query(None),
+    current_user: Dict[str, Any] = Depends(require_permissions("PAYROLLRUNS_ACCESS", "PAYROLLSALARYS_ACCESS", "PAYROLLSALARYPAYMENTS_ACCESS", "PAYROLLSALARYSLIPS_ACCESS")),
+):
     filters = {"month_year": month_year} if month_year else None
     records = repo.get_all(filters=filters, limit=100)
+    can_view_all = current_user.get("is_super_admin") or any(
+        c in current_user.get("permissions_set", set())
+        for c in ("PAYROLLRUNS_ACCESS", "PAYROLLSALARYS_ACCESS", "PAYROLLSALARYPAYMENTS_ACCESS", "EMPLOYEES_SALARY_ACCESS")
+    )
+    if not can_view_all:
+        own_emp = current_user.get("employee_id")
+        records = [r for r in records if own_emp and str(r.get("employee_id")) == str(own_emp)]
     
     # 0. Load settled exits to auto-remove settled employees from Salary tab
     settled_rows = db_manager.execute_query("SELECT employee_id, employee_name FROM employee_exits WHERE status = 'SETTLED'") or []
@@ -99,7 +110,7 @@ def get_payroll_records(month_year: Optional[str] = Query(None)):
     return ApiResponse(data=[PayrollRecordResponse(**r) for r in filtered])
 
 # ─── Payroll Runs ─────────────────────────────────────────────────────────────
-@router.get("/runs")
+@router.get("/runs", dependencies=[Depends(require_permissions("PAYROLLRUNS_ACCESS", "PAYROLLSALARYPAYMENTS_ACCESS", "PAYROLLSALARYS_ACCESS"))])
 def get_payroll_runs():
     runs = db_manager.execute_query("SELECT * FROM payroll_runs ORDER BY created_at DESC")
     if not runs:
@@ -118,7 +129,7 @@ def get_payroll_runs():
     return ApiResponse(data=runs)
 
 # ─── Generate Monthly Payroll ─────────────────────────────────────────────────
-@router.post("/generate", response_model=ApiResponse[dict])
+@router.post("/generate", response_model=ApiResponse[dict], dependencies=[Depends(require_permissions("PAYROLLRUNS_EDIT", "PAYROLLSALARYPAYMENTS_ACCESS"))])
 def generate_monthly_payroll(req: PayrollGenerateRequest):
     employees = emp_repo.get_all(limit=100)
     if not employees:
@@ -262,7 +273,7 @@ def generate_monthly_payroll(req: PayrollGenerateRequest):
     )
 
 # ─── Approve Payroll Run ──────────────────────────────────────────────────────
-@router.patch("/runs/{id}/approve")
+@router.patch("/runs/{id}/approve", dependencies=[Depends(require_permissions("PAYROLLRUNS_EDIT", "PAYROLLSALARYPAYMENTS_ACCESS"))])
 def approve_payroll_run(id: str):
     run = db_manager.execute_one("SELECT * FROM payroll_runs WHERE id = ?", [id])
     if not run:
@@ -276,7 +287,7 @@ def approve_payroll_run(id: str):
     return ApiResponse(message=f"Payroll run {id} approved for disbursement", data=updated)
 
 # ─── Disburse Payroll Run ─────────────────────────────────────────────────────
-@router.post("/runs/{id}/disburse")
+@router.post("/runs/{id}/disburse", dependencies=[Depends(require_permissions("PAYROLLSALARYPAYMENTS_ACCESS", "PAYROLLRUNS_EDIT"))])
 def disburse_payroll_run(id: str):
     run = db_manager.execute_one("SELECT * FROM payroll_runs WHERE id = ?", [id])
     if not run:
@@ -303,8 +314,8 @@ def disburse_payroll_run(id: str):
     )
 
 # ─── Download Bank Transfer File (CSV) ────────────────────────────────────────
-@router.get("/runs/{id}/bank-file")
-@router.get("/bank-file")
+@router.get("/runs/{id}/bank-file", dependencies=[Depends(require_permissions("PAYROLLSALARYPAYMENTS_ACCESS", "PAYROLLRUNS_ACCESS"))])
+@router.get("/bank-file", dependencies=[Depends(require_permissions("PAYROLLSALARYPAYMENTS_ACCESS", "PAYROLLRUNS_ACCESS"))])
 def download_bank_transfer_file(id: Optional[str] = None, month_year: Optional[str] = Query(None)):
     target_id = id or month_year or "Current"
     run = db_manager.execute_one("SELECT * FROM payroll_runs WHERE id = ?", [target_id])
@@ -410,7 +421,11 @@ def download_bank_transfer_file(id: Optional[str] = None, month_year: Optional[s
 
 # ─── Salary Structure (CTC Master) ────────────────────────────────────────────
 @router.get("/salary-structure/{employee_id}")
-def get_salary_structure(employee_id: str):
+def get_salary_structure(
+    employee_id: str,
+    current_user: Dict[str, Any] = Depends(require_permissions("EMPLOYEES_SALARY_ACCESS", "PAYROLLRUNS_ACCESS", "PAYROLLSALARYS_ACCESS", "PAYROLLSALARYSLIPS_ACCESS")),
+):
+    assert_self_or_permissions(current_user, employee_id, "EMPLOYEES_SALARY_ACCESS", "PAYROLLRUNS_ACCESS", "PAYROLLSALARYS_ACCESS")
     settled_rows = db_manager.execute_query("SELECT employee_id FROM employee_exits WHERE status = 'SETTLED'") or []
     settled_ids = {s["employee_id"] for s in settled_rows if s.get("employee_id")}
     if employee_id in settled_ids:
@@ -420,7 +435,7 @@ def get_salary_structure(employee_id: str):
         return ApiResponse(data=items[0])
     return ApiResponse(data=None, message="No salary structure found")
 
-@router.post("/salary-structure", status_code=201)
+@router.post("/salary-structure", status_code=201, dependencies=[Depends(require_permissions("EMPLOYEES_SALARY_ACCESS", "PAYROLLRUNS_EDIT"))])
 def upsert_salary_structure(data: dict):
     existing = ss_repo.get_all(filters={"employee_id": data.get('employee_id')}, limit=1)
     if existing:

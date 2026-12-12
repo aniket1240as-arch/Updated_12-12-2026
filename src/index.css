@@ -2,6 +2,64 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+[data-theme='aurora'] {
+  --erp-bg: #f1f7fc;
+  --erp-surface: #ffffff;
+  --erp-surface-muted: #f8fbff;
+  --erp-border: #dce7f3;
+  --erp-primary: #0284c7;
+  --erp-primary-hover: #0369a1;
+  --erp-primary-soft: #e0f2fe;
+  --erp-primary-text: #075985;
+  --erp-accent: #38bdf8;
+  --erp-text: #0f172a;
+  --erp-text-muted: #64748b;
+  --erp-sidebar-bg: #ffffff;
+  --erp-navbar-bg: rgba(255, 255, 255, 0.88);
+  --erp-badge-bg: #dbeafe;
+  --erp-badge-text: #1d4ed8;
+  --erp-card-shadow: 0 1px 3px rgba(2, 132, 199, 0.05), 0 8px 24px -10px rgba(2, 132, 199, 0.12);
+}
+
+[data-theme='indigo'] {
+  --erp-bg: #f4f6fb;
+  --erp-surface: #ffffff;
+  --erp-surface-muted: #f8fafc;
+  --erp-border: #dfe6f2;
+  --erp-primary: #1e40af;
+  --erp-primary-hover: #1e3a8a;
+  --erp-primary-soft: #eff6ff;
+  --erp-primary-text: #1e3a8a;
+  --erp-accent: #4f46e5;
+  --erp-text: #0f172a;
+  --erp-text-muted: #64748b;
+  --erp-sidebar-bg: #ffffff;
+  --erp-navbar-bg: rgba(255, 255, 255, 0.9);
+  --erp-badge-bg: #dbeafe;
+  --erp-badge-text: #1d4ed8;
+  --erp-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px -10px rgba(30, 64, 175, 0.12);
+}
+
+[data-theme='obsidian'] {
+  --erp-bg: #08101d;
+  --erp-surface: #0f172a;
+  --erp-surface-muted: #162238;
+  --erp-border: #1e2d45;
+  --erp-primary: #38bdf8;
+  --erp-primary-hover: #0ea5e9;
+  --erp-primary-soft: rgba(56, 189, 248, 0.14);
+  --erp-primary-text: #bae6fd;
+  --erp-accent: #0ea5e9;
+  --erp-text: #f1f5f9;
+  --erp-text-muted: #94a3b8;
+  --erp-sidebar-bg: #0b1324;
+  --erp-navbar-bg: rgba(11, 19, 36, 0.88);
+  --erp-badge-bg: rgba(56, 189, 248, 0.22);
+  --erp-badge-text: #7dd3fc;
+  --erp-card-shadow: 0 4px 22px rgba(0, 0, 0, 0.5);
+}
+
 @layer base {
   html, body {
     width: 100%;
@@ -11,7 +69,9 @@
     padding: 0;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
-    @apply bg-[#F4F6F8] text-[#0F172A];
+    background-color: var(--erp-bg);
+    color: var(--erp-text);
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   #root {
@@ -20,9 +80,69 @@
     min-height: 100vh;
     overflow-x: hidden;
   }
+
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  }
 }
 
-/* Custom scrollbars */
+.erp-modern-surface {
+  background-color: var(--erp-surface);
+  border-color: var(--erp-border);
+  box-shadow: var(--erp-card-shadow);
+}
+
+/* Dark-Mode Adaptation across Tailwind utility surfaces */
+[data-theme='obsidian'] .bg-white {
+  background-color: #0f172a !important;
+}
+[data-theme='obsidian'] .bg-slate-50,
+[data-theme='obsidian'] .bg-slate-50\/70,
+[data-theme='obsidian'] .bg-slate-50\/80,
+[data-theme='obsidian'] .bg-slate-50\/40,
+[data-theme='obsidian'] .bg-\[\#F8FAFC\],
+[data-theme='obsidian'] .bg-\[\#F4F6F8\] {
+  background-color: #162238 !important;
+}
+[data-theme='obsidian'] .bg-slate-100 {
+  background-color: #1e293b !important;
+}
+[data-theme='obsidian'] .border-slate-200,
+[data-theme='obsidian'] .border-slate-200\/80,
+[data-theme='obsidian'] .border-slate-100,
+[data-theme='obsidian'] .border-slate-300 {
+  border-color: #22324d !important;
+}
+[data-theme='obsidian'] .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+[data-theme='obsidian'] .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1e2d45 !important;
+}
+[data-theme='obsidian'] .text-slate-900,
+[data-theme='obsidian'] .text-slate-800,
+[data-theme='obsidian'] .text-\[\#0F172A\] {
+  color: #f1f5f9 !important;
+}
+[data-theme='obsidian'] .text-slate-700,
+[data-theme='obsidian'] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+[data-theme='obsidian'] .text-slate-500,
+[data-theme='obsidian'] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+[data-theme='obsidian'] input,
+[data-theme='obsidian'] select,
+[data-theme='obsidian'] textarea {
+  background-color: #0b1324;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+[data-theme='obsidian'] .hover\:bg-slate-50:hover,
+[data-theme='obsidian'] .hover\:bg-slate-100:hover {
+  background-color: #1e293b !important;
+}
+
+/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -31,11 +151,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
+  background: rgba(14, 165, 233, 0.35);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: rgba(2, 132, 199, 0.65);
 }
 
 /* Print styling for official ERP documents & PDF export */
@@ -45,7 +165,6 @@
     color: black !important;
   }
 
-  /* Hide everything on page except the document being printed */
   body * {
     visibility: hidden;
   }

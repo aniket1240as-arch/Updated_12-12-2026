@@ -3,12 +3,13 @@ import {
   DollarSign, FileText, BookOpen, CreditCard, CheckCircle, Clock,
   Plus, Search, Filter, ChevronRight, Eye, Send, ArrowUpRight, ArrowDownLeft,
   BarChart2, Receipt, Building2, TrendingUp, AlertCircle, PieChart, Layers,
-  Download, Printer, X
+  Download, Printer, X, ClipboardList
 } from 'lucide-react';
 import api from '../../services/api';
 import DataTable from '../common/DataTable';
 import DebitCreditNotesView from './DebitCreditNotesView';
 import BuyerAgingReportView from './BuyerAgingReportView';
+import OrderExecutionModal from '../operations/OrderExecutionModal';
 
 
 const STATUS_COLORS = {
@@ -54,6 +55,7 @@ export default function FinanceView({ initialSubTab = 'dashboard' }) {
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [selectedSO, setSelectedSO] = useState(null);
   const [viewingPdfSO, setViewingPdfSO] = useState(null);
+  const [viewingOrderDetailsSO, setViewingOrderDetailsSO] = useState(null);
   const [viewingPdfInvoice, setViewingPdfInvoice] = useState(null);
   const [notification, setNotification] = useState(null);
 
@@ -334,6 +336,7 @@ export default function FinanceView({ initialSubTab = 'dashboard' }) {
               onStatusUpdate={handleStatusUpdate}
               onCreateNew={() => setShowCreateSO(true)}
               onViewPdf={setViewingPdfSO}
+              onViewOrderDetails={setViewingOrderDetailsSO}
               onExportCsv={() => handleExportSOCsv()}
             />
           )}
@@ -413,6 +416,14 @@ export default function FinanceView({ initialSubTab = 'dashboard' }) {
           so={viewingPdfSO}
           onClose={() => setViewingPdfSO(null)}
           onExportCsv={() => handleExportSOCsv(viewingPdfSO)}
+        />
+      )}
+
+      {/* Official Order Details & Execution Modal (PO/SO Execution, Containers 1-7, Doc Submission) */}
+      {viewingOrderDetailsSO && (
+        <OrderExecutionModal
+          order={viewingOrderDetailsSO}
+          onClose={() => setViewingOrderDetailsSO(null)}
         />
       )}
 
@@ -552,7 +563,7 @@ function FinanceDashboard({ summary, accounts, invoices, onNavigate }) {
 // 2. SALES ORDERS LIST & LIFECYCLE
 // ═══════════════════════════════════════════════════════════
 
-function SalesOrderList({ orders, onSelect, onStatusUpdate, onCreateNew, onViewPdf, onExportCsv }) {
+function SalesOrderList({ orders, onSelect, onStatusUpdate, onCreateNew, onViewPdf, onViewOrderDetails, onExportCsv }) {
   const [filter, setFilter] = useState('ALL');
   const statuses = ['ALL', 'DRAFT', 'CONFIRMED', 'PARTIALLY_DELIVERED', 'FULLY_DELIVERED', 'INVOICED', 'PARTIALLY_PAID', 'PAID', 'CLOSED', 'CANCELLED'];
 
@@ -778,10 +789,20 @@ function SalesOrderList({ orders, onSelect, onStatusUpdate, onCreateNew, onViewP
           <button
             onClick={() => onSelect(so)}
             className="text-[10px] font-bold text-slate-500 hover:text-[#1E40AF] bg-slate-50 hover:bg-blue-50 px-2 py-1 rounded transition"
-            title="View Details"
+            title="Quick Preview"
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
+          {onViewOrderDetails && (
+            <button
+              onClick={() => onViewOrderDetails(so)}
+              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded transition flex items-center space-x-1"
+              title="Full Execution & Container Packing Details"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Details</span>
+            </button>
+          )}
           {onViewPdf && (
             <button
               onClick={() => onViewPdf(so)}
@@ -1169,159 +1190,526 @@ function PaymentList({ payments, invoices, onCreateNew }) {
 
 function CreateSOModal({ onClose, onSubmit }) {
   const [form, setForm] = useState({
-    customer_name: '', customer_po_number: '', order_date: new Date().toISOString().split('T')[0],
-    delivery_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-    currency: 'USD', payment_terms: 'LC at Sight',
-    incoterms: 'FOB', incoterms_location: '', salesperson: 'Vũ Thị Hoan', territory: 'Southeast Asia', remarks: '',
-    items: [{ item_name: '', quantity: 0, uom: 'MT', rate: 0, discount_percent: 0, warehouse: 'Hanoi HQ' }]
+    so_number: `EXP/IV/ES/2026-${Math.floor(Math.random() * 800 + 100)}`,
+    customer_name: '18 WONDER',
+    customer_po_number: 'JMT-D29-25-26',
+    order_date: new Date().toISOString().split('T')[0],
+    delivery_date: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+    exporter: 'INDIA VIETNAM INTERNATIONAL COMPANY LIMITED',
+    bank: 'MB BANK - VND',
+    salesperson: 'Vu Thi Hoan',
+    country_origin: 'VIETNAM',
+    country_destination: 'INDIA',
+    final_destination: 'INDIA',
+    port_of_loading: 'HAI PHONG PORT',
+    port_of_discharge: 'KOLKATA PORT',
+    container_type: 'FCL',
+    container_size_20ft: 0,
+    container_size_40ft: 1,
+    delivery_terms: 'CIF (COST, INSURANCE AND FREIGHT)',
+    tolerance_percent: '+-10',
+    shipment_from: new Date().toISOString().split('T')[0],
+    shipment_to: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+    notify_party: 'SAME AS CONSIGNEE',
+    notify_text: 'SAME AS CONSIGNEE',
+    payment_terms: '100% TTR AGAINST SCAN OF ORIGINAL DOCUMENTS',
+    terms_conditions: 'Standard international export sales contract subject to Incoterms 2020.',
+    remarks: 'Quality as per agreed specifications.',
+    advance_amount: 0,
+    exchange_rate: 26244.07,
+    documents: ['COMMERCIAL INVOICE', 'PACKING LIST', 'BILL OF LADING'],
+    items: [
+      { item_name: 'SPICES | MINI CIGAR CASSIA', uom: 'KGS', pcs_pkg_bundle: 1, quantity: 5.0, rate: 2870.0, discount_percent: 0, remark: '' }
+    ]
   });
 
-  const addItem = () => setForm(f => ({ ...f, items: [...f.items, { item_name: '', quantity: 0, uom: 'MT', rate: 0, discount_percent: 0, warehouse: 'Hanoi HQ' }] }));
-  const removeItem = (idx) => setForm(f => ({ ...f, items: f.items.filter((_, i) => i !== idx) }));
+  const addItem = () => setForm(f => ({
+    ...f,
+    items: [...f.items, { item_name: '', uom: 'MT', pcs_pkg_bundle: 1, quantity: 1, rate: 0, discount_percent: 0, remark: '' }]
+  }));
+
+  const removeItem = (idx) => setForm(f => ({
+    ...f,
+    items: f.items.filter((_, i) => i !== idx)
+  }));
+
   const updateItem = (idx, field, val) => {
     setForm(f => ({
       ...f,
-      items: f.items.map((item, i) => i === idx ? { ...item, [field]: ['quantity', 'rate', 'discount_percent'].includes(field) ? parseFloat(val) || 0 : val } : item)
+      items: f.items.map((item, i) => i === idx ? {
+        ...item,
+        [field]: ['quantity', 'rate', 'discount_percent', 'pcs_pkg_bundle'].includes(field) ? parseFloat(val) || 0 : val
+      } : item)
     }));
   };
 
-  const subtotal = form.items.reduce((sum, i) => sum + (i.quantity * i.rate * (1 - i.discount_percent / 100)), 0);
+  const toggleDocument = (doc) => {
+    setForm(f => ({
+      ...f,
+      documents: f.documents.includes(doc)
+        ? f.documents.filter(d => d !== doc)
+        : [...f.documents, doc]
+    }));
+  };
+
+  const totalUSD = form.items.reduce((sum, i) => sum + (i.quantity * i.rate * (1 - (i.discount_percent || 0) / 100)), 0);
+  const toBePaidUSD = Math.max(0, totalUSD - (parseFloat(form.advance_amount) || 0));
+  const grandTotalVND = totalUSD * (parseFloat(form.exchange_rate) || 26244.07);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit({
+      ...form,
+      subtotal: totalUSD,
+      grand_total: totalUSD,
+      grand_total_vnd: grandTotalVND,
+      paid_amount: parseFloat(form.advance_amount) || 0,
+      outstanding_amount: toBePaidUSD,
+      incoterms: form.delivery_terms?.split(' ')[0] || 'CIF',
+      contract_no: form.customer_po_number
+    });
+  };
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-[100] flex items-start justify-center pt-10 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-4 mb-10">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-800">Create Sales Order</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-lg font-bold">✕</button>
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[100] flex items-start justify-center p-3 sm:p-6 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl my-6 overflow-hidden border border-slate-200">
+        {/* Modal Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+          <div>
+            <h2 className="text-base font-black text-slate-800 uppercase tracking-tight">Create Sales Order / Export Contract</h2>
+            <p className="text-[11px] text-slate-500">Comprehensive parameters matching official Export Trade ERP</p>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-slate-200 rounded-lg text-slate-500 font-bold">✕</button>
         </div>
 
-        <div className="p-6 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {/* Section 1: Header Parameters (Screenshot 2) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 text-xs">
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Customer Name *</label>
-              <input value={form.customer_name} onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" placeholder="Buyer / Client legal name" />
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SO / PI NO.*</label>
+              <input
+                type="text"
+                value={form.so_number}
+                onChange={e => setForm(f => ({ ...f, so_number: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-slate-100 font-mono font-bold"
+                required
+              />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Customer PO Ref #</label>
-              <input value={form.customer_po_number} onChange={e => setForm(f => ({ ...f, customer_po_number: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" placeholder="e.g. PO-CUST-8839" />
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">DATE*</label>
+              <input
+                type="date"
+                value={form.order_date}
+                onChange={e => setForm(f => ({ ...f, order_date: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                required
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">BUYER / CLIENT*</label>
+              <input
+                type="text"
+                value={form.customer_name}
+                onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-semibold"
+                placeholder="Buyer Name & Address"
+                required
+              />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Order Date *</label>
-              <input type="date" value={form.order_date} onChange={e => setForm(f => ({ ...f, order_date: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">EXPORTER*</label>
+              <input
+                type="text"
+                value={form.exporter}
+                onChange={e => setForm(f => ({ ...f, exporter: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-[11px]"
+              />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Expected Delivery Date *</label>
-              <input type="date" value={form.delivery_date} onChange={e => setForm(f => ({ ...f, delivery_date: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Payment Terms</label>
-              <select value={form.payment_terms} onChange={e => setForm(f => ({ ...f, payment_terms: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs">
-                {['LC at Sight', 'CAD / 30 Days', 'TT 30% Adv / 70% BL', 'Net 30', 'Net 60'].map(t => <option key={t}>{t}</option>)}
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">BANK*</label>
+              <select
+                value={form.bank}
+                onChange={e => setForm(f => ({ ...f, bank: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              >
+                <option value="MB BANK - VND">MB BANK - VND</option>
+                <option value="BIDV BANK - USD">BIDV BANK - USD</option>
+                <option value="VIETCOM BANK">VIETCOM BANK</option>
               </select>
             </div>
+
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Incoterms</label>
-              <div className="grid grid-cols-2 gap-2 mt-1">
-                <select value={form.incoterms} onChange={e => setForm(f => ({ ...f, incoterms: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs">
-                  {['FOB', 'CIF', 'CFR', 'EXW', 'DDP'].map(i => <option key={i}>{i}</option>)}
-                </select>
-                <input value={form.incoterms_location} onChange={e => setForm(f => ({ ...f, incoterms_location: e.target.value }))}
-                  placeholder="Port / Location" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs" />
-              </div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SALES PERSON</label>
+              <input
+                type="text"
+                value={form.salesperson}
+                onChange={e => setForm(f => ({ ...f, salesperson: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Salesperson</label>
-              <input value={form.salesperson} onChange={e => setForm(f => ({ ...f, salesperson: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">COUNTRY ORIGIN*</label>
+              <input
+                type="text"
+                value={form.country_origin}
+                onChange={e => setForm(f => ({ ...f, country_origin: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Territory</label>
-              <input value={form.territory} onChange={e => setForm(f => ({ ...f, territory: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-xs" />
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">COUNTRY DESTINATION*</label>
+              <input
+                type="text"
+                value={form.country_destination}
+                onChange={e => setForm(f => ({ ...f, country_destination: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">FINAL DESTINATION*</label>
+              <input
+                type="text"
+                value={form.final_destination}
+                onChange={e => setForm(f => ({ ...f, final_destination: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PORT OF LOADING*</label>
+              <input
+                type="text"
+                value={form.port_of_loading}
+                onChange={e => setForm(f => ({ ...f, port_of_loading: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PORT OF DISCHARGE*</label>
+              <input
+                type="text"
+                value={form.port_of_discharge}
+                onChange={e => setForm(f => ({ ...f, port_of_discharge: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">CONTAINER TYPE</label>
+              <input
+                type="text"
+                value={form.container_type}
+                onChange={e => setForm(f => ({ ...f, container_type: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">20 FT (QTY)</label>
+              <input
+                type="number"
+                value={form.container_size_20ft}
+                onChange={e => setForm(f => ({ ...f, container_size_20ft: parseInt(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">40 FT (QTY)</label>
+              <input
+                type="number"
+                value={form.container_size_40ft}
+                onChange={e => setForm(f => ({ ...f, container_size_40ft: parseInt(e.target.value) || 0 }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">TERMS*</label>
+              <input
+                type="text"
+                value={form.delivery_terms}
+                onChange={e => setForm(f => ({ ...f, delivery_terms: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">VARIATION IN QTY (%)</label>
+              <input
+                type="text"
+                value={form.tolerance_percent}
+                onChange={e => setForm(f => ({ ...f, tolerance_percent: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SHIPMENT FROM*</label>
+              <input
+                type="date"
+                value={form.shipment_from}
+                onChange={e => setForm(f => ({ ...f, shipment_from: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SHIPMENT TO*</label>
+              <input
+                type="date"
+                value={form.shipment_to}
+                onChange={e => setForm(f => ({ ...f, shipment_to: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">SELECT NOTIFY PARTY</label>
+              <input
+                type="text"
+                value={form.notify_party}
+                onChange={e => setForm(f => ({ ...f, notify_party: e.target.value, notify_text: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">CONTRACT / CUSTOMER PO REF #</label>
+              <input
+                type="text"
+                value={form.customer_po_number}
+                onChange={e => setForm(f => ({ ...f, customer_po_number: e.target.value }))}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md"
+                placeholder="e.g. JMT-D29-25-26"
+              />
             </div>
           </div>
 
-          {/* Line items */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold text-slate-700">LINE ITEMS</h3>
-              <button onClick={addItem} className="text-[10px] font-bold text-[#1E40AF] hover:underline flex items-center">
-                <Plus className="w-3 h-3 mr-1" /> Add Line
+          {/* Section 2: Line Items Table (Screenshot 9) */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">PRODUCTS & LINE ITEMS</span>
+              <button
+                type="button"
+                onClick={addItem}
+                className="text-xs bg-emerald-700 text-white px-3 py-1 rounded-md hover:bg-emerald-800 font-bold flex items-center space-x-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Item</span>
               </button>
             </div>
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
-              <table className="w-full">
-                <thead>
-                  <tr className="bg-slate-50">
-                    {['Product / Commodity', 'Qty', 'UOM', 'Rate (USD)', 'Disc %', 'Amount', ''].map(h => (
-                      <th key={h} className="text-left px-2 py-2 text-[10px] font-bold text-slate-400 uppercase">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {form.items.map((item, idx) => (
-                    <tr key={idx} className="border-t border-slate-100">
-                      <td className="px-2 py-1.5">
-                        <input value={item.item_name} onChange={e => updateItem(idx, 'item_name', e.target.value)}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs" placeholder="Commodity grade" />
+
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-bold text-[10px] uppercase">
+                <tr>
+                  <th className="p-2.5">PRODUCT*</th>
+                  <th className="p-2.5 w-24">UNIT</th>
+                  <th className="p-2.5 w-28">PCS/PKG/BDL</th>
+                  <th className="p-2.5 w-24">QTY</th>
+                  <th className="p-2.5 w-28">PRICE ($)</th>
+                  <th className="p-2.5 w-32">TOTAL ($)</th>
+                  <th className="p-2.5">REMARK</th>
+                  <th className="p-2.5 w-10 text-center">ACTION</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {form.items.map((item, idx) => {
+                  const lineTotal = item.quantity * item.rate * (1 - (item.discount_percent || 0) / 100);
+                  return (
+                    <tr key={idx} className="hover:bg-slate-50/50">
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={item.item_name}
+                          onChange={e => updateItem(idx, 'item_name', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          placeholder="e.g. CORE VENEER 2.0MM"
+                          required
+                        />
                       </td>
-                      <td className="px-2 py-1.5">
-                        <input type="number" value={item.quantity} onChange={e => updateItem(idx, 'quantity', e.target.value)}
-                          className="w-16 px-2 py-1.5 border border-slate-200 rounded text-xs" />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <select value={item.uom} onChange={e => updateItem(idx, 'uom', e.target.value)}
-                          className="px-2 py-1.5 border border-slate-200 rounded text-xs">
-                          {['MT', 'KG', 'Bags', 'Containers'].map(u => <option key={u}>{u}</option>)}
+                      <td className="p-2">
+                        <select
+                          value={item.uom}
+                          onChange={e => updateItem(idx, 'uom', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                        >
+                          <option value="KGS">KGS</option>
+                          <option value="MT">MT</option>
+                          <option value="CBM">CBM</option>
+                          <option value="PCS">PCS</option>
+                          <option value="BAGS">BAGS</option>
                         </select>
                       </td>
-                      <td className="px-2 py-1.5">
-                        <input type="number" value={item.rate} onChange={e => updateItem(idx, 'rate', e.target.value)}
-                          className="w-20 px-2 py-1.5 border border-slate-200 rounded text-xs" />
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          value={item.pcs_pkg_bundle}
+                          onChange={e => updateItem(idx, 'pcs_pkg_bundle', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                        />
                       </td>
-                      <td className="px-2 py-1.5">
-                        <input type="number" value={item.discount_percent} onChange={e => updateItem(idx, 'discount_percent', e.target.value)}
-                          className="w-14 px-2 py-1.5 border border-slate-200 rounded text-xs" />
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={item.quantity}
+                          onChange={e => updateItem(idx, 'quantity', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs font-mono"
+                          required
+                        />
                       </td>
-                      <td className="px-2 py-1.5 text-xs font-bold text-slate-700">
-                        ${(item.quantity * item.rate * (1 - item.discount_percent / 100)).toLocaleString()}
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={item.rate}
+                          onChange={e => updateItem(idx, 'rate', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs font-mono"
+                          required
+                        />
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={`$${lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                          disabled
+                          className="w-full px-2 py-1 bg-slate-100 border border-slate-200 rounded text-xs font-mono font-bold text-slate-800"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={item.remark}
+                          onChange={e => updateItem(idx, 'remark', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          placeholder="Optional"
+                        />
+                      </td>
+                      <td className="p-2 text-center">
                         {form.items.length > 1 && (
-                          <button onClick={() => removeItem(idx)} className="text-red-400 hover:text-red-600 text-xs">✕</button>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(idx)}
+                            className="text-red-500 hover:text-red-700 font-bold p-1"
+                          >
+                            ✕
+                          </button>
                         )}
                       </td>
                     </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Section 3: Commercial Terms & Currency Breakdown (Screenshot 9) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">DOCUMENT LIST</label>
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                  {['COMMERCIAL INVOICE', 'PACKING LIST', 'BILL OF LADING', 'CERTIFICATE OF ORIGIN', 'PHYTOSANITARY CERTIFICATE', 'FUMIGATION CERTIFICATE'].map(doc => (
+                    <label key={doc} className="flex items-center space-x-1.5 cursor-pointer text-[11px] text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={form.documents.includes(doc)}
+                        onChange={() => toggleDocument(doc)}
+                        className="rounded text-emerald-600 focus:ring-0"
+                      />
+                      <span>{doc}</span>
+                    </label>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">DELIVERY TERMS & CLAUSES</label>
+                <textarea
+                  rows={2}
+                  value={form.delivery_terms}
+                  onChange={e => setForm(f => ({ ...f, delivery_terms: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PAYMENT TERMS</label>
+                <textarea
+                  rows={2}
+                  value={form.payment_terms}
+                  onChange={e => setForm(f => ({ ...f, payment_terms: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Financial Summary */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
+              <h4 className="font-bold text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200 pb-2">
+                FINANCIAL SUMMARY & CURRENCY
+              </h4>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 font-bold uppercase text-[10px]">TOTAL USD:</span>
+                <span className="font-mono font-bold text-base text-slate-900">${totalUSD.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">ADVANCE AMT ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.advance_amount}
+                    onChange={e => setForm(f => ({ ...f, advance_amount: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">TO BE PAID ($)</label>
+                  <input
+                    type="text"
+                    value={`$${toBePaidUSD.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    disabled
+                    className="w-full px-2.5 py-1.5 bg-slate-200/70 border border-slate-300 rounded-md font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">EXCHANGE RATE (USD TO VND)*</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.exchange_rate}
+                    onChange={e => setForm(f => ({ ...f, exchange_rate: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md font-mono font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">GRAND TOTAL (VND)</label>
+                  <input
+                    type="text"
+                    value={`${grandTotalVND.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₫`}
+                    disabled
+                    className="w-full px-2.5 py-1.5 bg-emerald-50 border border-emerald-300 rounded-md font-mono font-bold text-emerald-900"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="flex justify-end">
-            <div className="bg-slate-50 rounded-lg px-6 py-3 text-right">
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Total Value</p>
-              <p className="text-xl font-bold text-[#1E40AF]">${subtotal.toLocaleString()}</p>
-            </div>
+          {/* Action Buttons */}
+          <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition"
+            >
+              CANCEL
+            </button>
+            <button
+              type="submit"
+              className="px-6 py-2 bg-emerald-700 text-white rounded-lg text-xs font-bold hover:bg-emerald-800 transition shadow-sm"
+            >
+              SAVE SALES ORDER
+            </button>
           </div>
-        </div>
-
-        <div className="flex items-center justify-end space-x-3 px-6 py-4 border-t border-slate-200">
-          <button onClick={onClose} className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-700">Cancel</button>
-          <button
-            onClick={() => onSubmit(form)}
-            disabled={!form.customer_name || form.items.every(i => !i.item_name)}
-            className="px-6 py-2.5 bg-[#1E40AF] text-white rounded-lg text-xs font-bold hover:bg-blue-800 disabled:opacity-40 transition shadow-sm"
-          >
-            Create Order
-          </button>
-        </div>
+        </form>
       </div>
     </div>
   );

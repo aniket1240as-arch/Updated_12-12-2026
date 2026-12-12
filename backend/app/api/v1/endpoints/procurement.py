@@ -1,7 +1,8 @@
 import time
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from ....repositories import get_repository
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 from ....models.procurement import (
     PurchaseOrderCreate, PurchaseOrderResponse, PurchaseOrderStatusUpdate,
@@ -10,7 +11,16 @@ from ....models.procurement import (
     ProcurementSummary
 )
 
-router = APIRouter(prefix="/procurement", tags=["Procurement"])
+router = APIRouter(
+    prefix="/procurement",
+    tags=["Procurement"],
+    dependencies=[Depends(require_permissions(
+        "EXPORTPURCHASEORDERS_ACCESS", "EXPORTPURCHASEORDERS_ACCESS_OWN",
+        "IMPORTPURCHASEORDERS_ACCESS", "EXPORTPIPURCHASES_ACCESS",
+        "EXPORTPRODUCTIONS_ACCESS", "EXPORTCONFIRMPRODUCTIONS_ACCESS",
+        "EXPORTPURCHASEDASHBOARDS_ACCESS", "STOCKIN_GRN_ACCESS"
+    ))],
+)
 po_repo = get_repository("purchase_orders")
 po_items_repo = get_repository("purchase_order_items")
 grn_repo = get_repository("goods_receipt_notes")

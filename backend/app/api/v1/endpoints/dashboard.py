@@ -1,9 +1,19 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from typing import Dict, Any, List
 from ....core.database import db_manager
+from ....core.deps import require_permissions
 from ....models.common import ApiResponse
 
-router = APIRouter(prefix="/dashboard", tags=["Dashboard & Analytics"])
+router = APIRouter(
+    prefix="/dashboard",
+    tags=["Dashboard & Analytics"],
+    dependencies=[Depends(require_permissions(
+        "EXPORTDASHBOARDS_ACCESS", "EXPORTSALESDASHBOARDS_ACCESS",
+        "EXPORTPURCHASEDASHBOARDS_ACCESS", "EXPORTOPERATIONDASHBOARDS_ACCESS",
+        "IMPORTDASHBOARDS_ACCESS", "CFODASHBOARDS_ACCESS",
+        "ACCOUNTDASHBOARDS_ACCESS", "HRDASHBOARDS_ACCESS"
+    ))],
+)
 
 @router.get("/executive-summary", response_model=ApiResponse[Dict[str, Any]])
 def get_executive_summary():
